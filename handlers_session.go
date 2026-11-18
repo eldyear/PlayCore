@@ -255,10 +255,11 @@ func createOpenSession(pcID, clientID, tariffID int64, maxSeconds int64, note st
 	return sessID, nil
 }
 
-// chargeOpenSession — списывает с баланса клиента стоимость фактического времени
-// открытой сессии (пост-оплата). Возвращает списанную сумму.
+// chargeOpenSession — считает стоимость фактического времени открытой сессии (пост-оплата).
+// Если к сессии привязан клиент с балансом — списывает с баланса. Возвращает сумму «по факту»
+// (для гостя без клиента — просто сумма к оплате, её видит администратор).
 func chargeOpenSession(sess *Session, actualSeconds int64) float64 {
-	if !sess.Open || sess.ClientID <= 0 || actualSeconds <= 0 {
+	if !sess.Open || actualSeconds <= 0 {
 		return 0
 	}
 	ppm := tariffPpm(resolveTariff(sess.TariffID, sess.PCID))
@@ -266,7 +267,9 @@ func chargeOpenSession(sess *Session, actualSeconds int64) float64 {
 		ppm = getSettings().DefaultPricePerMin
 	}
 	var disc float64
-	db.QueryRow("SELECT discount_percent FROM clients WHERE id = ?", sess.ClientID).Scan(&disc)
+	if sess.ClientID > 0 {
+		db.QueryRow("SELECT discount_percent FROM clients WHERE id = ?", sess.ClientID).Scan(&disc)
+	}
 	if disc > 0 {
 		ppm = ppm * (1 - disc/100)
 	}
@@ -274,14 +277,17 @@ func chargeOpenSession(sess *Session, actualSeconds int64) float64 {
 		return 0
 	}
 	charge := round2(float64(actualSeconds) / 60 * ppm)
-	var bal float64
-	db.QueryRow("SELECT balance FROM clients WHERE id = ?", sess.ClientID).Scan(&bal)
-	if charge > bal {
-		charge = round2(bal)
-	}
-	if charge > 0 {
-		db.Exec("UPDATE clients SET balance = balance - ? WHERE id = ?", charge, sess.ClientID)
-		recordTransaction(TxBalancePay, sess.ID, sess.ClientID, 0, sess.ShiftID, sess.PCID, charge, actualSeconds, "balance", "Открытый тариф: оплата по завершении")
+	// Списание с баланса только если есть клиент.
+	if sess.ClientID > 0 {
+		var bal float64
+		db.QueryRow("SELECT balance FROM clients WHERE id = ?", sess.ClientID).Scan(&bal)
+		if charge > bal {
+			charge = round2(bal)
+		}
+		if charge > 0 {
+			db.Exec("UPDATE clients SET balance = balance - ? WHERE id = ?", charge, sess.ClientID)
+			recordTransaction(TxBalancePay, sess.ID, sess.ClientID, 0, sess.ShiftID, sess.PCID, charge, actualSeconds, "balance", "Открытый тариф: оплата по завершении")
+		}
 	}
 	return charge
 }
@@ -312,6 +318,25 @@ func sessionStartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if curSess > 0 {
 		writeErr(w, 400, "На этом ПК уже идёт сессия")
+		return
+	}
+
+	// Открытый тариф: пост-оплата, без лимита времени — игрок играет сколько хочет,
+	// после завершения сеанс закрывается и система считает сумму по факту.
+	openTariff := resolveTariff(req.TariffID, req.PCID)
+	if openTariff.Kind == TariffOpen {
+		maxSeconds := int64(7 * 24 * 60 * 60) // 7 суток — практически «сколько хочет»
+		if req.Minutes > 0 {
+			maxSeconds = req.Minutes * 60 // явный лимит от администратора
+		}
+		sessID, err := createOpenSession(req.PCID, req.ClientID, openTariff.ID, maxSeconds, req.Note)
+		if err != nil {
+			writeErr(w, 500, "Ошибка создания сессии")
+			return
+		}
+		s, _ := loadSession(sessID)
+		logAction(r, "session_start", "Открытый сеанс на ПК #"+itoa(req.PCID)+" · "+openTariff.Name+" · пост-оплата")
+		writeJSON(w, 200, map[string]interface{}{"session": s, "amount": 0, "seconds": maxSeconds, "open": true})
 		return
 	}
 

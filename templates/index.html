@@ -1757,9 +1757,11 @@
       const sel = document.getElementById('session-tariff-select');
       const tariffs = cache.tariffs || [];
       sel.innerHTML = tariffs.filter(t => t.active).map(t => {
-        const mins = t.kind === 'package' ? t.duration_minutes : 60;
+        const mins = t.kind === 'package' ? t.duration_minutes : (t.kind === 'open' ? 0 : 60);
         const price = t.kind === 'package' ? t.package_price : (t.price_per_hour || t.price_per_minute * 60);
-        const label = t.kind === 'package' ? `${t.name} — ${(price || 0).toFixed(0)} сом (${mins} мин)` : `${t.name} — ${(price || 0).toFixed(0)} сом/час`;
+        const label = t.kind === 'open'
+          ? `${t.name} — пост-оплата (без лимита)`
+          : (t.kind === 'package' ? `${t.name} — ${(price || 0).toFixed(0)} сом (${mins} мин)` : `${t.name} — ${(price || 0).toFixed(0)} сом/час`);
         return `<option value="${t.id}|${mins}">${label}</option>`;
       }).join('') || '<option value="0|60">Стандарт — 60 мин</option>';
       document.getElementById('session-modal').classList.remove('hidden');
@@ -1776,7 +1778,7 @@
       const clientName = document.getElementById('session-client-name').value.trim();
       const pc = state.pcs.find(p => p.id === pcId);
       if (!pc) return;
-      api('/api/sessions', { method: 'POST', body: JSON.stringify({ pc_id: pc.apiId, tariff_id: Number(tariffId) || 0, client_id: 0, minutes: Number(minsStr) || 60, amount: 0, method: 'cash', note: clientName }) })
+      api('/api/sessions', { method: 'POST', body: JSON.stringify({ pc_id: pc.apiId, tariff_id: Number(tariffId) || 0, client_id: 0, minutes: Number(minsStr) || 0, amount: 0, method: 'cash', note: clientName }) })
         .then(() => { closeSessionModal(); showToast('Сеанс запущен', 'success'); refreshData(); })
         .catch(err => showToast(err.message, 'info'));
     }

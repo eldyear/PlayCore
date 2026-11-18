@@ -433,6 +433,8 @@ public partial class MainWindow : Window
                 return;
             }
             LockLoginError.Text = "";
+            LockLoginBox.Text = "";
+            LockPasswordBox.Password = "";
             ShowToast("Добро пожаловать, " + result.Client.Name + "!");
             await PollOnceAsync();
         }
@@ -456,6 +458,12 @@ public partial class MainWindow : Window
 
     private void LockRegister_Click(object sender, RoutedEventArgs e)
     {
+        RegNameBox.Text = "";
+        RegPhoneBox.Text = "";
+        RegPasswordBox.Password = "";
+        RegPasswordBox2.Password = "";
+        RegShowPwd.IsChecked = false;
+        RegisterError.Text = "";
         RegisterView.Visibility = Visibility.Visible;
         RegNameBox.Focus();
     }
@@ -481,6 +489,11 @@ public partial class MainWindow : Window
             var client = await _client.ClientRegisterAsync(name, phone, password);
             RegisterError.Text = "";
             RegisterView.Visibility = Visibility.Collapsed;
+            RegNameBox.Text = "";
+            RegPhoneBox.Text = "";
+            RegPasswordBox.Password = "";
+            RegPasswordBox2.Password = "";
+            RegShowPwd.IsChecked = false;
             ShowToast("Аккаунт создан: " + client.Name);
             await PollOnceAsync();
         }
