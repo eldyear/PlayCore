@@ -1,13 +1,14 @@
 package main
 
 import (
+	"io"
 	"log"
 	"os"
 	"path/filepath"
 )
 
-// initLogFile направляет log-вывод в easylock.log рядом с exe
-// (нужно на Windows, где консоли нет).
+// initLogFile направляет log-вывод одновременно в easylock.log рядом с exe
+// и в stdout/stderr (на Windows GUI-сборке консоли нет, поэтому дублируем в файл).
 func initLogFile() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -17,5 +18,5 @@ func initLogFile() {
 	if err != nil {
 		return
 	}
-	log.SetOutput(f)
+	log.SetOutput(io.MultiWriter(os.Stdout, f))
 }

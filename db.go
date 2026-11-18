@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -350,7 +349,7 @@ func initDB() {
 		)`)
 	}
 
-	fmt.Printf("🗄️  База данных: %s\n", driver)
+	log.Printf("🗄️  База данных: %s", driver)
 }
 
 func schema(driver string) []string {
@@ -688,7 +687,7 @@ func seedAdmin(username, password string) {
 	); err != nil {
 		log.Fatal("Ошибка создания root:", err)
 	}
-	fmt.Printf("👤 Создан root: %s (пароль из ADMIN_PASS)\n", username)
+	log.Printf("👤 Создан root: %s (пароль из ADMIN_PASS)", username)
 }
 
 // ensureRoot — если в существующей БД нет root, продвигаем первого админа (или ADMIN_USER).
