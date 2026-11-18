@@ -109,6 +109,7 @@ public partial class MainWindow : Window
     private bool _muted;
     private bool _launching;
     private bool _maintenance;
+    private bool _wasPaused;
 
     private IntPtr _hook;
     private LowLevelKeyboardProc _hookProc;
@@ -938,13 +939,16 @@ public partial class MainWindow : Window
                 _ = _client.AckMessageAsync(m.Id);
         }
 
-        // выход из режима обслуживания (сессия возобновлена или завершена)
-        if (_maintenance && !s.Paused)
+        // выход из режима обслуживания: только при переходе пауза → не пауза
+        // (иначе окно сразу перерисовывается пустым/чёрным, когда сессия ещё активна)
+        if (_maintenance && _wasPaused && !s.Paused)
         {
             _maintenance = false;
+            _screen = Screen.None;
             Show();
             Activate();
         }
+        _wasPaused = s.Paused;
 
         var screen = _pwMode ? Screen.Password : (s.Locked ? Screen.Lock : Screen.Launcher);
         SetScreen(screen);
@@ -1069,6 +1073,8 @@ public partial class MainWindow : Window
         LauncherView.Visibility = Visibility.Collapsed;
         PasswordView.Visibility = Visibility.Collapsed;
         Pill.Visibility = Visibility.Collapsed;
+        Topmost = false;          // снять «поверх всех окон», чтобы не закрывать рабочий стол
+        _screen = Screen.None;    // при следующем показе экран перерисуется (иначе чёрный)
         Hide();
         try { Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true }); } catch { }
     }
