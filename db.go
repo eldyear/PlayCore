@@ -690,20 +690,23 @@ func seedAdmin(username, password string) {
 	log.Printf("👤 Создан root: %s (пароль из ADMIN_PASS)", username)
 }
 
-// ensureRoot — если в существующей БД нет root, продвигаем первого админа (или ADMIN_USER).
+// ensureRoot — ADMIN_USER из .env — владелец системы, он всегда должен быть root.
+// Гарантируем это даже на существующей БД (иначе после миграции старых ролей
+// владелец теряет доступ к настройкам, журналу и клубам).
 func ensureRoot(username string) {
+	if username != "" {
+		if res, err := db.Exec("UPDATE users SET role = ? WHERE username = ?", RoleRoot, username); err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				log.Printf("👑 Пользователь %q повышен до root (ADMIN_USER)", username)
+			}
+		}
+	}
 	var rootCount int
 	db.QueryRow("SELECT COUNT(*) FROM users WHERE role = ?", RoleRoot).Scan(&rootCount)
 	if rootCount > 0 {
 		return
 	}
-	if username != "" {
-		db.Exec("UPDATE users SET role = ? WHERE role = ? AND username = ?", RoleRoot, RoleAdmin, username)
-	}
-	db.QueryRow("SELECT COUNT(*) FROM users WHERE role = ?", RoleRoot).Scan(&rootCount)
-	if rootCount > 0 {
-		return
-	}
+	// Нет ADMIN_USER (или его нет в БД) — продвигаем первого админа до root.
 	db.Exec("UPDATE users SET role = ? WHERE id = (SELECT id FROM users WHERE role = ? ORDER BY id LIMIT 1)", RoleRoot, RoleAdmin)
 }
 
