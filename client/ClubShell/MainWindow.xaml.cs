@@ -1134,8 +1134,8 @@ public partial class MainWindow : Window
 
     private void NvidiaBtn_Click(object sender, RoutedEventArgs e)
     {
-        // 1) явная команда из agent.json (если задана)
-        if (!string.IsNullOrEmpty(_cfg?.NvidiaCommand) && TryLaunch(_cfg.NvidiaCommand))
+        // 1) явная команда из agent.json (если задана) — через cmd /c, чтобы работали аргументы и «shell:»
+        if (!string.IsNullOrEmpty(_cfg?.NvidiaCommand) && TryLaunchCommand(_cfg.NvidiaCommand))
             return;
 
         // 2) nvcplui.exe через App Paths / PATH
@@ -1151,6 +1151,22 @@ public partial class MainWindow : Window
 
         // Панель NVIDIA не найдена автоматически — используйте nvidia_command в agent.json
         Log.Write("NVIDIA: панель не найдена. Задайте nvidia_command в agent.json");
+    }
+
+    // Запуск произвольной команды с аргументами (через cmd /c поддерживает «shell:», start, пути с пробелами).
+    private static bool TryLaunchCommand(string command)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("cmd.exe", "/c " + command)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            Process.Start(psi);
+            return true;
+        }
+        catch { return false; }
     }
 
     private static bool TryLaunch(string file, string args = null)
