@@ -5,6 +5,7 @@
         WindowStyle="None" WindowState="Maximized" ResizeMode="NoResize"
         Background="{StaticResource BgDark}"
         ShowInTaskbar="False" Topmost="True"
+        PreviewKeyDown="Window_PreviewKeyDown"
         Loaded="Window_Loaded">
 
     <Grid>
@@ -156,8 +157,8 @@
         </Grid>
 
         <!-- ===== Ввод пароля (выход в Windows) ===== -->
-        <Grid x:Name="PasswordView" Visibility="Collapsed">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360">
+        <Grid x:Name="PasswordView" Visibility="Collapsed" MouseDown="PasswordView_MouseDown">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360" MouseDown="PasswordForm_MouseDown">
                 <Rectangle Width="48" Height="48" Fill="{StaticResource LogoBrush}" HorizontalAlignment="Center"/>
                 <TextBlock Text="Пароль администратора" FontSize="18" Foreground="{StaticResource TextMain}" HorizontalAlignment="Center" Margin="0,16,0,0"/>
                 <PasswordBox x:Name="PasswordBox" FontSize="18" Margin="0,18,0,0" Padding="10" Height="40"

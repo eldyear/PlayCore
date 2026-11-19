@@ -13,7 +13,7 @@ import (
 func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 	rows, err := db.Query(`
 		SELECT p.id, p.name, p.zone, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes, p.compliance,
-			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.disks,
+			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.disks, p.shell_ok,
 			COALESCE(s.id,0), COALESCE(s.ends_at,0), COALESCE(s.started_at,0), COALESCE(s.client_id,0), COALESCE(c.name,''),
 			COALESCE(s.status,''), COALESCE(s.paused_at,0)
 		FROM pcs p
@@ -32,13 +32,14 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 		var p PC
 		var sessID, endsAt, startedAt, clientID, pausedAt int64
 		var clientName, sessStatus string
-		var isOnline, maintenance int
+		var isOnline, maintenance, shellOk int
 		var disksJSON string
 		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes, &p.Compliance,
-			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &disksJSON,
+			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &disksJSON, &shellOk,
 			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt)
 		p.IsOnline = isOnline == 1
 		p.Maintenance = maintenance == 1
+		p.ShellOk = shellOk == 1
 		p.Disks = parseDisks(disksJSON)
 
 		if p.Maintenance {
@@ -648,11 +649,12 @@ func agentComplianceHandler(w http.ResponseWriter, r *http.Request) {
 // agentHardwareHandler — приём данных о железе и дисках от агента.
 func agentHardwareHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		PCID  int64  `json:"pc_id"`
-		CPU   string `json:"cpu"`
-		RAM   string `json:"ram"`
-		GPU   string `json:"gpu"`
-		Disks []Disk `json:"disks"`
+		PCID    int64  `json:"pc_id"`
+		CPU     string `json:"cpu"`
+		RAM     string `json:"ram"`
+		GPU     string `json:"gpu"`
+		Disks   []Disk `json:"disks"`
+		ShellOk *bool  `json:"shell_ok"`
 	}
 	if err := jsonDecode(r, &req); err != nil || req.PCID <= 0 {
 		writeErr(w, 400, "Некорректный запрос")
@@ -663,8 +665,13 @@ func agentHardwareHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	disksJSON, _ := json.Marshal(req.Disks)
-	db.Exec("UPDATE pcs SET cpu = ?, ram = ?, gpu = ?, disks = ?, last_seen = ? WHERE id = ?",
-		req.CPU, req.RAM, req.GPU, string(disksJSON), nowUnix(), req.PCID)
+	if req.ShellOk != nil {
+		db.Exec("UPDATE pcs SET cpu = ?, ram = ?, gpu = ?, disks = ?, shell_ok = ?, last_seen = ? WHERE id = ?",
+			req.CPU, req.RAM, req.GPU, string(disksJSON), boolToInt(*req.ShellOk), nowUnix(), req.PCID)
+	} else {
+		db.Exec("UPDATE pcs SET cpu = ?, ram = ?, gpu = ?, disks = ?, last_seen = ? WHERE id = ?",
+			req.CPU, req.RAM, req.GPU, string(disksJSON), nowUnix(), req.PCID)
+	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

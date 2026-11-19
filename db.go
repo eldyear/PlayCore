@@ -158,6 +158,8 @@ func initDB() {
 	ensureColumn("pcs", "mac", "TEXT NOT NULL DEFAULT ''")
 	// Диски и железо (от агента)
 	ensureColumn("pcs", "disks", "TEXT NOT NULL DEFAULT ''")
+	// Оболочка-киоск на месте (false = снят шелл)
+	ensureColumn("pcs", "shell_ok", "INTEGER NOT NULL DEFAULT 1")
 	// Пароль клиента (вход в личный кабинет)
 	ensureColumn("clients", "password_hash", "TEXT NOT NULL DEFAULT ''")
 	// Открытый тариф (оплата по завершении)

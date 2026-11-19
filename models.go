@@ -76,6 +76,7 @@ type PC struct {
 	Maintenance        bool    `json:"maintenance"` // режим обслуживания
 	MAC                string  `json:"mac"`         // MAC-адрес для Wake-on-LAN
 	Disks              []Disk  `json:"disks"`       // диски (от агента)
+	ShellOk            bool    `json:"shell_ok"`    // оболочка-киоск на месте (false = снят шелл)
 }
 
 // Disk — информация о диске ПК, передаваемая агентом.

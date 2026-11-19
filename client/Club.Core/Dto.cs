@@ -91,4 +91,5 @@ public class HardwareReport
     [JsonPropertyName("ram")] public string Ram { get; set; } = "";
     [JsonPropertyName("gpu")] public string Gpu { get; set; } = "";
     [JsonPropertyName("disks")] public List<DiskInfo> Disks { get; set; } = new();
+    [JsonPropertyName("shell_ok")] public bool ShellOk { get; set; } = true;
 }

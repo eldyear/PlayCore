@@ -431,6 +431,7 @@ public partial class MainWindow : Window
             if (!result.SessionStarted)
             {
                 LockLoginError.Text = string.IsNullOrEmpty(result.Message) ? "Недостаточно баланса для входа" : result.Message;
+                LockPasswordBox.Password = "";
                 return;
             }
             LockLoginError.Text = "";
@@ -442,6 +443,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             LockLoginError.Text = FriendlyError(ex);
+            LockPasswordBox.Password = "";
         }
     }
 
@@ -999,6 +1001,8 @@ public partial class MainWindow : Window
         LockTitle.Text = "ВРЕМЯ ИСТЕКЛО";
         LockCode.Text = $"Зона: {_status.Zone}   |   ПК: {_status.PcName}";
         LockHint.Text = "Обратитесь к администратору";
+        LockLoginBox.Text = "";
+        LockPasswordBox.Password = "";
     }
 
     private void RenderLauncher()
@@ -1038,6 +1042,24 @@ public partial class MainWindow : Window
         PasswordBox.Clear();
         SetScreen(Screen.Password);
         PasswordBox.Focus();
+    }
+
+    private void CancelPassword()
+    {
+        if (!_pwMode) return;
+        _pwMode = false;
+        PasswordError.Text = "";
+        PasswordBox.Clear();
+        SetScreen(_status != null && _status.Locked ? Screen.Lock : Screen.Launcher);
+    }
+
+    private void PasswordView_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => CancelPassword();
+
+    private void PasswordForm_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => e.Handled = true;
+
+    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape && _pwMode) { CancelPassword(); e.Handled = true; }
     }
 
     private void PasswordBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)

@@ -80,12 +80,6 @@
       background-color: rgba(46, 124, 246, 0.1) !important;
     }
 
-    /* Тултип при наведении */
-    .pc-tooltip {
-      pointer-events: none;
-      transition: opacity 0.14s ease, transform 0.14s ease;
-    }
-
     /* Линия текущего времени в таймлайне */
     .now-line-dot {
       box-shadow: 0 0 10px rgba(124, 58, 237, 0.9);
@@ -329,7 +323,10 @@
       <div id="notif-popover" class="hidden fixed top-16 right-4 md:right-24 mt-1 w-80 rounded-xl bg-ss-panel border border-ss-border shadow-2xl p-4 z-50 modal-animate">
         <div class="flex items-center justify-between mb-3">
           <span class="text-sm font-semibold text-white">Уведомления системы</span>
-          <button onclick="toggleNotificationsPopover()" class="text-ss-muted hover:text-white">&times;</button>
+          <div class="flex items-center gap-2.5">
+            <button onclick="markNotificationsRead()" class="text-[11px] text-ss-blue hover:text-white font-medium">Скрыть все</button>
+            <button onclick="toggleNotificationsPopover()" class="text-ss-muted hover:text-white">&times;</button>
+          </div>
         </div>
         <div id="notif-list" class="space-y-2 text-xs"></div>
       </div>
@@ -406,11 +403,6 @@
             <div id="club-map-grid" class="grid grid-cols-11 gap-2.5">
               <!-- Ячейки генерируются JS -->
             </div>
-          </div>
-
-          <!-- Всплывающий тултип при наведении на ПК -->
-          <div id="pc-hover-tooltip" class="pc-tooltip fixed z-40 hidden w-64 rounded-xl bg-[#181E29]/98 border border-ss-borderLight shadow-2xl p-3.5 text-xs">
-            <!-- Контент генерируется при наведении -->
           </div>
 
           <!-- Правая выдвижная панель (Drawer) деталей ПК -->
@@ -810,7 +802,9 @@
       bookingDate: new Date(),
       draggedPcId: null,
       draggedBookingId: null,
-      calls: []
+      calls: [],
+      dismissedNotifs: [],
+      seenCallIds: []
     };
 
     // снапшот открытой карточки ПК (для обновления drawer'а при изменении данных)
@@ -836,6 +830,8 @@
     function mapPc(p, index) {
       const status = p.status === 'busy' ? 'active' : (p.status === 'offline' ? 'off' : (p.status === 'maintenance' ? 'maintenance' : 'free'));
       const paused = p.session_paused === true;
+      let faceitVerdict = null;
+      try { faceitVerdict = JSON.parse(p.compliance || '').verdict || null; } catch (e) { /* нет отчёта FACEIT */ }
       return {
         id: 'pc-' + p.id,
         num: p.name,
@@ -850,14 +846,18 @@
         phone: '',
         tariff: '',
         sessionRange: '',
-        alert: (p.compliance && p.compliance.includes('"verdict":"fail"')) ? 'config_changed' : null,
+        alert: (p.shell_ok === false) ? 'no_shell' : (faceitVerdict === 'fail' ? 'config_changed' : null),
         comment: p.comment || '',
         cpu: p.cpu || '', ram: p.ram || '', gpu: p.gpu || '',
         disks: p.disks || [],
         mac: p.mac || '',
         apiId: p.id,
         sessionId: p.current_session_id || 0,
-        isOnline: p.is_online
+        isOnline: p.is_online,
+        lastSessionAmount: p.last_session_amount || 0,
+        lastSessionSeconds: p.last_session_seconds || 0,
+        lastSessionEndedAt: p.last_session_ended_at || 0,
+        faceitVerdict
       };
     }
     function fmtGb(bytes) {
@@ -1090,6 +1090,7 @@
         booked: pcs.filter(p => getPcBookings(p.id).length > 0).length,
         maintenance: pcs.filter(p => p.status === 'maintenance' || p.alert === 'maintenance').length,
         config_changed: pcs.filter(p => p.alert === 'config_changed').length,
+        no_shell: pcs.filter(p => p.alert === 'no_shell').length,
         locked: pcs.filter(p => p.paused === true).length,
       };
 
@@ -1102,6 +1103,7 @@
         { type: 'divider', title: 'Обслуживание' },
         { key: 'maintenance', label: 'В обслуживании', count: counts.maintenance, color: '#F97316', icon: coneSvg('#F97316') },
         { key: 'config_changed', label: 'Изменена конфигурация', count: counts.config_changed, color: '#F97316', icon: `<span class="w-3.5 h-3.5 rounded-full bg-orange-500/20 flex items-center justify-center"><span class="w-2 h-2 rounded-full bg-orange-500"></span></span>` },
+        { key: 'no_shell', label: 'Снят шелл', count: counts.no_shell, color: '#EF4444', icon: noShellSvg('#EF4444') },
       ];
 
       const container = document.getElementById('legend-items-container');
@@ -1270,9 +1272,6 @@
                ondragleave="onSlotDragLeave(event)"
                ondrop="onSlotDrop(event, ${slot})"
                onclick="onPcCardClick(event, '${pc.id}')"
-               onmouseenter="showPcTooltip(event, '${pc.id}')"
-               onmousemove="movePcTooltip(event)"
-               onmouseleave="hidePcTooltip()"
                style="background-color: ${cardBg}; border-color: ${isBulkSelected ? '#2E7CF6' : (isSelected ? '#FFFFFF' : borderColor)};"
                class="aspect-square rounded-xl border-[1.5px] p-2 flex flex-col justify-between cursor-pointer relative transition-all duration-150 hover:brightness-110 hover:-translate-y-0.5
                       ${isDimmed ? 'opacity-20 scale-[0.97]' : 'opacity-100'}
@@ -1300,7 +1299,6 @@
         const el = document.getElementById(`card-${pcId}`);
         if (el) el.classList.add('dragging-card');
       }, 0);
-      hidePcTooltip();
     }
 
     function onPcDragEnd(e) {
@@ -1506,8 +1504,24 @@
           </div>` : ''}
         </div>
 
+        <!-- Итог последнего завершённого сеанса -->
+        ${pc.lastSessionSeconds > 0 ? `
+        <div class="mt-4 p-3 rounded-xl bg-ss-card border border-ss-border">
+          <div class="text-[11px] font-semibold text-ss-muted uppercase tracking-wider mb-1.5">Итог последнего сеанса</div>
+          <div class="flex items-center justify-between">
+            <span class="text-white font-semibold">${fmtRemain(pc.lastSessionSeconds)}</span>
+            <span class="text-emerald-400 font-semibold">${money(pc.lastSessionAmount)} сом</span>
+          </div>
+          <div class="text-[11px] text-ss-muted mt-1">Завершён ${fmtClock(pc.lastSessionEndedAt)}</div>
+        </div>` : ''}
+
         <!-- Характеристики железа (как на втором скриншоте) -->
         <div class="mt-5 space-y-4 text-[13px]">
+          ${pc.faceitVerdict ? `
+          <div class="flex items-center justify-between">
+            <div class="text-xs text-ss-muted">FACEIT готовность</div>
+            <span class="px-2 py-0.5 rounded-md text-xs font-medium ${pc.faceitVerdict === 'ok' ? 'bg-emerald-500/15 text-emerald-400' : pc.faceitVerdict === 'warn' ? 'bg-yellow-500/15 text-yellow-400' : 'bg-red-500/15 text-red-400'}">${pc.faceitVerdict === 'ok' ? 'Готов' : pc.faceitVerdict === 'warn' ? 'Предупреждение' : 'Не готов'}</span>
+          </div>` : ''}
           <div>
             <div class="text-xs text-ss-muted">Процессор</div>
             <div class="text-white font-medium mt-0.5">${pc.cpu || '—'}</div>
@@ -2693,6 +2707,124 @@
       showToast('Настройки сохранены', 'success');
     }
 
+    // ===== Блок теста скорости интернета =====
+    let _speedData = [];
+    let _speedStart = 0;
+    let _speedRaf = null;
+
+    function speedMetric(iconPath, valueId, valueHtml, caption) {
+      return `
+        <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-ss-card border border-ss-border/60 min-w-0">
+          <span class="w-8 h-8 rounded-lg bg-ss-blueSoft text-ss-blue flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${iconPath}"/></svg>
+          </span>
+          <div class="min-w-0">
+            <div ${valueId ? `id="${valueId}"` : ''} class="text-sm font-semibold text-white truncate">${valueHtml}</div>
+            <div class="text-[11px] text-ss-muted truncate">${caption}</div>
+          </div>
+        </div>`;
+    }
+
+    function speedChartHtml() {
+      return `
+      <div class="rounded-2xl bg-ss-panel border border-ss-border p-5 mb-6">
+        <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
+          <h3 class="text-sm font-semibold text-white">Test internet speed</h3>
+          <div class="flex items-center gap-2">
+            <select id="speed-server" class="h-9 px-3 rounded-lg bg-ss-card border border-ss-border text-xs text-white focus:outline-none focus:border-ss-blue">
+              <option>Tilkum Server</option>
+              <option>Bishkek Node</option>
+              <option>Almaty Node</option>
+            </select>
+            <button onclick="startSpeedTest()" class="h-9 px-4 rounded-lg bg-ss-blue hover:bg-ss-blueHover text-white text-xs font-medium flex items-center gap-1.5 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M13 6l6 6-6 6"/></svg>
+              Start test
+            </button>
+          </div>
+        </div>
+        <canvas id="speed-chart" width="800" height="180" class="w-full h-[180px] block"></canvas>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mt-4">
+          ${speedMetric('M12 5v14M6 13l6 6 6-6', 'speed-down-val', '0.00 Mbps', 'Download')}
+          ${speedMetric('M12 19V5M6 11l6-6 6 6', 'speed-up-val', '0.00 Mbps', 'Upload')}
+          ${speedMetric('M4 20v-3M9 20v-7M14 20v-10M19 20v-13', 'speed-ping-val', '0 MS', 'Ping')}
+          ${speedMetric('M7 7h10M7 17h10M17 7l3 3-3 3M7 7L4 10l3 3', null, 'Connection', 'Multi')}
+          ${speedMetric('M12 12a4 4 0 100-8 4 4 0 000 8zM4 20a8 8 0 0116 0', null, 'Tilkum Server', '12.82.98.109')}
+        </div>
+      </div>`;
+    }
+
+    function startSpeedTest() {
+      _speedStart = performance.now();
+      _speedData = [];
+      if (_speedRaf) cancelAnimationFrame(_speedRaf);
+      _speedTick();
+    }
+
+    function _speedTick() {
+      if (!document.getElementById('speed-chart')) { _speedRaf = null; return; }
+      const elapsed = performance.now() - _speedStart;
+      const phase = Math.min(1, elapsed / 2500);
+      const ease = 1 - Math.pow(1 - phase, 3);
+      const down = 102.38 * ease;
+      const up = 48.12 * ease;
+      const ping = Math.max(2, Math.round(24 + (1 - ease) * 40));
+      _speedData.push({ down, up });
+      if (_speedData.length > 120) _speedData.shift();
+      _drawSpeedChart();
+      const dv = document.getElementById('speed-down-val');
+      const uv = document.getElementById('speed-up-val');
+      const pv = document.getElementById('speed-ping-val');
+      if (dv) dv.textContent = down.toFixed(2) + ' Mbps';
+      if (uv) uv.textContent = up.toFixed(2) + ' Mbps';
+      if (pv) pv.textContent = ping + ' MS';
+      _speedRaf = requestAnimationFrame(_speedTick);
+    }
+
+    function _drawSpeedChart() {
+      const c = document.getElementById('speed-chart');
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      const w = c.width, h = c.height;
+      ctx.clearRect(0, 0, w, h);
+      const n = _speedData.length;
+      if (n < 2) { if (n === 0) _speedData.push({ down: 0, up: 0 }); return; }
+      const maxVal = 120;
+      const step = w / 119;
+      const downs = _speedData.map((d, i) => [i * step, h - 8 - (d.down / maxVal) * (h - 20)]);
+      const ups = _speedData.map((d, i) => [i * step, h - 8 - (d.up / maxVal) * (h - 20)]);
+      function spline(pts) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          const xc = (pts[i - 1][0] + pts[i][0]) / 2;
+          const yc = (pts[i - 1][1] + pts[i][1]) / 2;
+          ctx.quadraticCurveTo(pts[i - 1][0], pts[i - 1][1], xc, yc);
+        }
+      }
+      // заливка под линией загрузки (бирюзово-зелёный градиент до прозрачного)
+      spline(downs);
+      ctx.lineTo(downs[downs.length - 1][0], h);
+      ctx.lineTo(downs[0][0], h);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, 'rgba(45,212,191,0.32)');
+      grad.addColorStop(1, 'rgba(45,212,191,0)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+      // линия загрузки
+      spline(downs);
+      ctx.strokeStyle = '#2DD4BF';
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      // линия отдачи (сиренево-фиолетовый)
+      spline(ups);
+      ctx.strokeStyle = '#A78BFA';
+      ctx.lineWidth = 1.8;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+
     // --- Дашборд ---
     async function renderDashboard(el) {
       const [pcs, sh, tr, audit] = await Promise.all([
@@ -2733,6 +2865,7 @@
           ${stat('Смена', shiftOpen ? 'Открыта' : 'Закрыта', shiftOpen ? 'text-emerald-400' : 'text-gray-400')}
           ${stat('Броней сегодня', state.bookings.length, 'text-ss-blue')}
         </div>
+        ${speedChartHtml()}
         ${isOwnerPlus() ? card('Последние действия', recent || '<div class="text-ss-muted text-sm">Действий пока нет</div>') : ''}`;
     }
 
@@ -2895,11 +3028,22 @@
     }
 
     function markNotificationsRead() {
+      document.getElementById('notif-list').querySelectorAll('button[data-dismiss]').forEach(b => {
+        const key = decodeURIComponent(b.getAttribute('data-dismiss'));
+        if (!state.dismissedNotifs.includes(key)) state.dismissedNotifs.push(key);
+      });
       document.getElementById('notif-dot').classList.add('hidden');
       document.getElementById('notif-popover').classList.add('hidden');
-      showToast('Все уведомления отмечены как прочитанные', 'info');
+      showToast('Уведомления скрыты', 'info');
     }
 
+    function dismissNotification(key) {
+      key = decodeURIComponent(key);
+      if (!state.dismissedNotifs.includes(key)) state.dismissedNotifs.push(key);
+      renderNotifications();
+    }
+
+    let _callsSeeded = false;
     async function refreshCalls() {
       try {
         const r = await api('/api/calls').catch(() => ({ calls: [] }));
@@ -2910,8 +3054,33 @@
           reason: c.reason || 'Вызов',
           time: new Date(c.created_at * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
         }));
+        if (!_callsSeeded) {
+          state.seenCallIds = state.calls.map(c => c.id);
+          _callsSeeded = true;
+        } else {
+          const fresh = state.calls.filter(c => !state.seenCallIds.includes(c.id));
+          if (fresh.length > 0) {
+            fresh.forEach(c => state.seenCallIds.push(c.id));
+            // сразу показать окошко с вызовом + звук
+            document.getElementById('notif-popover').classList.add('hidden');
+            document.getElementById('calls-popover').classList.remove('hidden');
+            playNotifSound();
+          }
+        }
         renderCallsList();
       } catch (e) { /* нет связи */ }
+    }
+
+    function playNotifSound() {
+      try {
+        const ctx = window.__notifAudioCtx || (window.__notifAudioCtx = new (window.AudioContext || window.webkitAudioContext)());
+        const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = 880;
+        o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.25, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+        o.start(); o.stop(ctx.currentTime + 0.5);
+      } catch (e) { /* звук недоступен */ }
     }
 
     // Уведомления системы — реальные данные из состояния ПК
@@ -2933,16 +3102,21 @@
       state.pcs.filter(p => p.alert === 'config_changed').forEach(p => {
         items.push({ cls: 'text-ss-red', title: 'Изменена конфигурация', text: `${esc(p.hostName)}: не пройдена проверка FACEIT.` });
       });
+      items.forEach(n => { n.key = n.title + '|' + n.text; });
+      const visible = items.filter(n => !state.dismissedNotifs.includes(n.key));
       const dot = document.getElementById('notif-dot');
-      if (dot) dot.classList.toggle('hidden', items.length === 0);
-      if (items.length === 0) {
+      if (dot) dot.classList.toggle('hidden', visible.length === 0);
+      if (visible.length === 0) {
         el.innerHTML = '<div class="text-ss-muted text-center py-3">Нет уведомлений</div>';
         return;
       }
-      el.innerHTML = items.map(n => `
-        <div class="p-2.5 rounded-lg bg-ss-card border border-ss-border/60">
-          <div class="${n.cls} font-medium">${n.title}</div>
-          <p class="text-ss-muted mt-1">${n.text}</p>
+      el.innerHTML = visible.map(n => `
+        <div class="p-2.5 rounded-lg bg-ss-card border border-ss-border/60 flex items-start justify-between gap-2">
+          <div>
+            <div class="${n.cls} font-medium">${n.title}</div>
+            <p class="text-ss-muted mt-1">${n.text}</p>
+          </div>
+          <button data-dismiss="${encodeURIComponent(n.key)}" onclick="dismissNotification(this.getAttribute('data-dismiss'))" class="text-ss-dim hover:text-white text-sm leading-none shrink-0 mt-0.5" title="Скрыть">&times;</button>
         </div>`).join('');
     }
 

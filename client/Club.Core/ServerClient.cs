@@ -48,7 +48,7 @@ public class ServerClient
 
     public async Task PostHardwareAsync(HardwareReport report)
     {
-        await PostJsonAsync("/api/agent/hardware", new { pc_id = _cfg.PcId, cpu = report.Cpu, ram = report.Ram, gpu = report.Gpu, disks = report.Disks });
+        await PostJsonAsync("/api/agent/hardware", new { pc_id = _cfg.PcId, cpu = report.Cpu, ram = report.Ram, gpu = report.Gpu, disks = report.Disks, shell_ok = report.ShellOk });
     }
 
     public async Task<ClientLoginResult> ClientLoginAsync(string login, string password)
