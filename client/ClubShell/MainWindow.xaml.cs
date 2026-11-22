@@ -110,6 +110,7 @@ public partial class MainWindow : Window
     private bool _launching;
     private bool _maintenance;
     private bool _wasPaused;
+    private bool _lastShellOk = true;
 
     private IntPtr _hook;
     private LowLevelKeyboardProc _hookProc;
@@ -179,6 +180,11 @@ public partial class MainWindow : Window
             UpdateNetStatus();
             UpdateVolumeSlider();
             _ = LoadBackgroundAsync();
+            // Откладываем ресурсоёмкие проверки (FACEIT/железо — PowerShell+WMI),
+            // чтобы не грузить ПК сразу после входа в систему.
+            var _nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            _nextHardwareAt = _nowSec + 20;
+            _nextComplianceAt = _nowSec + 35;
             Log.Write("агент запущен, ПК #" + _cfg.PcId + ", сервер " + _cfg.ServerUrl);
             await PollLoopAsync();
         }
@@ -854,6 +860,18 @@ public partial class MainWindow : Window
         while (!_cts.IsCancellationRequested)
         {
             WriteHeartbeat();
+
+            // Статус оболочки: шлём при изменении (открыт/закрыт рабочий стол = explorer)
+            try
+            {
+                bool shellOk = Process.GetProcessesByName("explorer").Length == 0;
+                if (shellOk != _lastShellOk)
+                {
+                    _lastShellOk = shellOk;
+                    await _client.PostShellStatusAsync(shellOk);
+                }
+            }
+            catch { }
 
             // FACEIT-отчёт: при старте и раз в час
             if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _nextComplianceAt)

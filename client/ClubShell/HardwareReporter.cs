@@ -69,12 +69,10 @@ public static class HardwareReporter
         }
         catch { }
 
-        // Статус оболочки: заменена ли она на ClubShell (kiosk). Если нет — «снят шелл».
+        // Статус оболочки: если открыт рабочий стол (запущен explorer) — «снят шелл».
         try
         {
-            var shell = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Winlogon", "Shell", null) as string;
-            if (!string.IsNullOrEmpty(shell))
-                info.ShellOk = shell.ToLowerInvariant().Contains("clubshell");
+            info.ShellOk = Process.GetProcessesByName("explorer").Length == 0;
         }
         catch { }
 

@@ -117,6 +117,7 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/agent/message-ack", agentMessageAckHandler)
 	mux.HandleFunc("POST /api/agent/compliance", agentComplianceHandler)
 	mux.HandleFunc("POST /api/agent/hardware", agentHardwareHandler)
+	mux.HandleFunc("POST /api/agent/shell", agentShellHandler)
 	mux.HandleFunc("POST /api/agent/client-login", agentClientLoginHandler)
 	mux.HandleFunc("POST /api/agent/client-register", agentClientRegisterHandler)
 	mux.HandleFunc("POST /api/agent/client-logout", agentClientLogoutHandler)

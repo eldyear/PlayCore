@@ -675,6 +675,24 @@ func agentHardwareHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
+// agentShellHandler — приём статуса оболочки: открыт ли рабочий стол (explorer запущен).
+func agentShellHandler(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PCID    int64 `json:"pc_id"`
+		ShellOk *bool `json:"shell_ok"`
+	}
+	if err := jsonDecode(r, &req); err != nil || req.PCID <= 0 || req.ShellOk == nil {
+		writeErr(w, 400, "Некорректный запрос")
+		return
+	}
+	if !checkPCAgentAuth(r, req.PCID) {
+		writeErr(w, 401, "Неверный токен агента")
+		return
+	}
+	db.Exec("UPDATE pcs SET shell_ok = ?, last_seen = ? WHERE id = ?", boolToInt(*req.ShellOk), nowUnix(), req.PCID)
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 // parseDisks разбирает JSON-строку дисков в []Disk.
 func parseDisks(raw string) []Disk {
 	if raw == "" {

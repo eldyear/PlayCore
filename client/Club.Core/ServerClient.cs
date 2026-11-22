@@ -51,6 +51,11 @@ public class ServerClient
         await PostJsonAsync("/api/agent/hardware", new { pc_id = _cfg.PcId, cpu = report.Cpu, ram = report.Ram, gpu = report.Gpu, disks = report.Disks, shell_ok = report.ShellOk });
     }
 
+    public async Task PostShellStatusAsync(bool shellOk)
+    {
+        await PostJsonAsync("/api/agent/shell", new { pc_id = _cfg.PcId, shell_ok = shellOk });
+    }
+
     public async Task<ClientLoginResult> ClientLoginAsync(string login, string password)
     {
         var resp = await PostJsonRawAsync("/api/agent/client-login", new { pc_id = _cfg.PcId, login, password });
