@@ -14,8 +14,11 @@ import (
 //go:embed templates/index.html
 var indexHTML []byte
 
-//go:embed playcorelogo.svg
+//go:embed Vexel-1.svg
 var logo []byte
+
+//go:embed Vexel-4.svg
+var favicon []byte
 
 func main() {
 	initLogFile()
@@ -223,10 +226,15 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/users/{id}", adminMiddleware(userDeleteHandler))
 
 	// --- Фронтенд ---
-	mux.HandleFunc("GET /playcorelogo.svg", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /logo.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Cache-Control", "max-age=86400")
 		w.Write(logo)
+	})
+	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "max-age=86400")
+		w.Write(favicon)
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {

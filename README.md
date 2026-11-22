@@ -1,4 +1,4 @@
-# PlayCore — Game Club Control
+# Vexel — Game Club Control
 
 Система управления игровым (компьютерным) клубом. Один Go-бинарник со встроенной
 админ-панелью + Windows-клиент для игровых мест на C#/.NET 8 (WPF).
@@ -36,7 +36,7 @@
 
 ```
                         ┌─────────────────────────────────────────┐
-  Администратор ──────► │  PlayCore Server (Go, single exe)       │
+  Администратор ──────► │  Vexel Server (Go, single exe)           │
   (браузер)        HTTP │  • админ-панель (go:embed)              │
                         │  • SQLite (pure-Go) или PostgreSQL       │
                         │  • API + роли + аудит                    │
@@ -57,12 +57,12 @@
 ### Вариант 1 — Docker (SQLite, по умолчанию)
 
 ```bash
-docker build -t playcore .
-docker run -d --name playcore \
+docker build -t vexel .
+docker run -d --name vexel \
   -p 8080:8080 \
   -v "$PWD/data:/app/data" \
   --env-file .env \
-  playcore
+  vexel
 ```
 
 ### Вариант 2 — Docker + PostgreSQL
@@ -83,7 +83,7 @@ go build -o easylock .
 ### Вариант 4 — Windows (нативно, single exe)
 
 ```bash
-./build-windows.sh   # -> easylock.exe (иконка из playcorelogo.svg, GUI без консоли)
+./build-windows.sh   # -> easylock.exe (иконка из Vexel-4.svg, GUI без консоли)
 ```
 
 На Windows положите `easylock.exe` в папку, рядом `.env`, запустите — `data\` создастся
@@ -184,7 +184,9 @@ wol.go                   — Wake-on-LAN
 handlers_*.go            — ПК, сессии, тарифы, клиенты, касса, товары, отчёты,
                            пользователи, клубы, агент, отзывы, объявления
 templates/index.html     — админ-панель (SPA, встроена в бинарник)
-playcorelogo.svg         — логотип (отдаётся по /playcorelogo.svg)
+Vexel-1.svg              — логотип админки (отдаётся по /logo.svg)
+Vexel-4.svg              — знак для favicon (/favicon.svg) и иконки exe
+Vexel-2.svg / Vexel-3.svg — широкий вордмарк лаунчера и запасной вариант
 
 client/
   ClubShell/             — WPF-лаунчер (вход, магазин, нижняя панель)

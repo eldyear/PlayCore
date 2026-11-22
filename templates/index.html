@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PlayCore — Управление компьютерным клубом</title>
-  <link rel="icon" type="image/svg+xml" href="/playcorelogo.svg">
+  <title>Vexel Desk — Управление компьютерным клубом</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,7 +56,7 @@
       user-select: none;
     }
 
-    /* Кастомный скроллбар в стиле PlayCore */
+    /* Кастомный скроллбар в стиле Vexel */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #11151C; }
     ::-webkit-scrollbar-thumb { background: #262E3E; border-radius: 999px; }
@@ -108,10 +108,9 @@
   <div id="login-screen" class="fixed inset-0 z-[100] bg-ss-bg flex items-center justify-center p-4">
     <div class="w-full max-w-sm rounded-2xl bg-ss-panel border border-ss-borderLight shadow-2xl p-7">
       <div class="flex items-center gap-3 mb-6">
-        <img src="/playcorelogo.svg" alt="PlayCore" width="32" height="32" class="shrink-0">
+        <img src="/logo.svg" alt="Vexel" width="32" height="32" class="shrink-0">
         <div class="leading-none tracking-wider">
-          <div class="text-[13px] font-bold text-white">PLAY</div>
-          <div class="text-[13px] font-bold text-white mt-0.5">CORE</div>
+          <div class="text-[13px] font-bold text-white">VEXEL</div>
         </div>
       </div>
       <h2 class="text-lg font-semibold text-white mb-1">Вход</h2>
@@ -137,13 +136,12 @@
     <!-- ==================== ЛЕВЫЙ САЙДБАР ==================== -->
     <aside id="sidebar" class="w-60 bg-ss-sidebar border-r border-ss-border flex flex-col justify-between shrink-0 z-30 transition-all duration-200 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:-translate-x-full">
       <div class="flex flex-col overflow-y-auto">
-        <!-- Логотип PlayCore -->
+        <!-- Логотип Vexel -->
         <div class="h-16 px-5 flex items-center justify-between border-b border-ss-border/60 shrink-0">
           <div class="flex items-center gap-3 cursor-pointer" onclick="switchTab('map')">
-            <img src="/playcorelogo.svg" alt="PlayCore" width="30" height="30" class="shrink-0">
+            <img src="/logo.svg" alt="Vexel" width="30" height="30" class="shrink-0">
             <div class="leading-none tracking-wider">
-              <div class="text-[13px] font-bold text-white">PLAY</div>
-              <div class="text-[13px] font-bold text-white mt-0.5">CORE</div>
+              <div class="text-[13px] font-bold text-white">VEXEL</div>
             </div>
           </div>
           <button onclick="toggleMobileSidebar()" class="md:hidden text-ss-muted hover:text-white p-1.5 rounded-lg">
@@ -203,7 +201,7 @@
         </button>
 
         <div class="flex items-center justify-between px-1">
-          <span class="px-2 py-0.5 rounded text-[11px] font-medium bg-[#251E3E] text-[#A78BFA] border border-[#7C3AED]/30">PlayCore</span>
+          <span class="px-2 py-0.5 rounded text-[11px] font-medium bg-[#251E3E] text-[#A78BFA] border border-[#7C3AED]/30">Vexel</span>
           <span class="text-[11px] text-ss-dim flex items-center gap-1">
             <span>v1.0</span>
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
@@ -817,7 +815,7 @@
     const PX_PER_MIN = 1.1;
     const NOW_LINE_MINS = new Date().getHours() * 60 + new Date().getMinutes();
 
-    // ---- Маппинг данных API в формат PlayCore ----
+    // ---- Маппинг данных API в формат Vexel ----
     function fmtClock(unix) {
       if (!unix) return '—';
       return new Date(unix * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -3182,7 +3180,7 @@
       const club = cache.settings?.club_name || 'Компьютерный клуб';
       openInfoModal('О программе', `
         <div class="space-y-2.5 text-[13px]">
-          <div class="flex items-center justify-between"><span class="text-ss-muted">Продукт</span><span class="text-white font-medium">PlayCore</span></div>
+          <div class="flex items-center justify-between"><span class="text-ss-muted">Продукт</span><span class="text-white font-medium">Vexel</span></div>
           <div class="flex items-center justify-between"><span class="text-ss-muted">Версия</span><span class="text-white font-medium">1.0</span></div>
           <div class="flex items-center justify-between"><span class="text-ss-muted">Клуб</span><span class="text-white font-medium">${esc(club)}</span></div>
           <div class="flex items-center justify-between"><span class="text-ss-muted">Пользователь</span><span class="text-white font-medium">${esc(me?.username || '')} · ${roleLabel(me?.role)}</span></div>

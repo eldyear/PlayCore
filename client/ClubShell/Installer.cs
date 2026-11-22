@@ -59,7 +59,7 @@ public static class Installer
 
         messages.Add("");
         messages.Add("Готово. Перезайдите в систему или перезагрузите ПК.");
-        MessageBox.Show(string.Join("\n", messages), "PlayCore — установка", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(string.Join("\n", messages), "Vexel — установка", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     public static void Uninstall()
@@ -97,7 +97,7 @@ public static class Installer
 
         messages.Add("");
         messages.Add("Готово.");
-        MessageBox.Show(string.Join("\n", messages), "PlayCore — откат", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(string.Join("\n", messages), "Vexel — откат", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private static void RunSc(string arguments, bool throwOnError = true)

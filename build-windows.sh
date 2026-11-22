@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Сборка Windows-версии сервера (easylock.exe):
-# - встраивает иконку (playcorelogo.svg -> icon.ico -> .syso);
+# - встраивает иконку (Vexel-4.svg -> icon.ico -> .syso);
 # - GUI-режим (без окна консоли), работает в трее.
 set -e
 cd "$(dirname "$0")"
@@ -11,7 +11,7 @@ docker run --rm -v "$PWD":/app -w /app golang:1.24-bookworm sh -c '
   apt-get install -y -qq imagemagick >/dev/null 2>&1
 
   # иконка: SVG -> PNG -> ICO (несколько размеров)
-  convert -background none /app/playcorelogo.svg -resize 256x256 /app/icon256.png
+  convert -background none /app/Vexel-4.svg -resize 256x256 -gravity center -extent 256x256 /app/icon256.png
   convert /app/icon256.png -define icon:auto-resize=16,24,32,48,64,128,256 /app/icon.ico
 
   # ресурсы Windows (иконка + манифест GUI); удаляем старый .syso, чтобы не подтянулась старая иконка

@@ -132,7 +132,7 @@ func runTray(controller *ServerController, url string) {
 	trayCtrl = controller
 	trayURL = url
 
-	className, err := syscall.UTF16PtrFromString("PlayCoreTrayWnd")
+	className, err := syscall.UTF16PtrFromString("VexelTrayWnd")
 	if err != nil {
 		log.Printf("ошибка className: %v", err)
 		return
@@ -282,7 +282,7 @@ func addTrayIcon() {
 	nid.UFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
 	nid.UCallbackMessage = WM_TRAY
 	nid.HIcon = trayIcon
-	copy(nid.SzTip[:], syscall.StringToUTF16("PlayCore — сервер"))
+	copy(nid.SzTip[:], syscall.StringToUTF16("Vexel — сервер"))
 	r, _, _ := procShellNotifyIcon.Call(NIM_ADD, uintptr(unsafe.Pointer(&nid)))
 	if r == 0 {
 		log.Printf("Shell_NotifyIcon(NIM_ADD) не удался (icon=%v)", trayIcon)

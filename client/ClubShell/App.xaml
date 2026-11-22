@@ -21,8 +21,8 @@
             <GradientStop Color="#00FFFFFF" Offset="0.62"/>
         </LinearGradientBrush>
 
-        <!-- Логотип PlayCore (из playcorelogo.png) -->
-        <ImageBrush x:Key="LogoBrush" ImageSource="Assets/playcorelogo.png" Stretch="Uniform"/>
+        <!-- Логотип Vexel (широкий вордмарк из vexel.png) -->
+        <ImageBrush x:Key="LogoBrush" ImageSource="Assets/vexel.png" Stretch="Uniform"/>
 
         <!-- Стиль плитки игры (карточка с обложкой) -->
         <Style x:Key="GameTile" TargetType="Button">

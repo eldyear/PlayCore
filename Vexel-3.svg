@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 3494.49 702.907">
+  <defs>
+    <style>
+      .cls-1{fill:#00c4bb}
+      .cls-2{fill:url(#linear-gradient-1)}
+      .cls-3{fill:url(#linear-gradient-2)}
+      .cls-4{fill:#00fbea}
+      .cls-5{fill:#ffffff}
+    </style>
+    <linearGradient id="linear-gradient-1" x1="193.351" y1="262.97" x2="472.545" y2="540.856" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00c4bb"/>
+      <stop offset="1" stop-color="#00fbea"/>
+    </linearGradient>
+    <linearGradient id="linear-gradient-2" x1="746.804" y1="599.806" x2="472.545" y2="317.972" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#009a9b"/>
+      <stop offset="1" stop-color="#00fae7"/>
+    </linearGradient>
+  </defs>
+  <title>Asset 4</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <g>
+      <g>
+        <polygon points="691.922,405.308 944.657,152.574 1100.781,152.574 769.984,483.37" class="cls-1"/>
+        <polygon points="550.334,702.907 110.397,262.97 266.521,262.97 706.458,702.907" class="cls-2"/>
+        <polygon points="110.397,262.97 0,152.574 375.592,152.574 769.984,546.966 691.922,625.028 329.865,262.97" class="cls-3"/>
+        <polygon points="769.984,546.966 1013.484,303.467 1169.608,303.467 770.167,702.907 769.802,702.907 691.922,625.028" class="cls-4"/>
+        <rect x="1146.191" y="152.574" width="110.396" height="110.396" class="cls-4"/>
+        <rect x="1256.587" y="0" width="110.397" height="110.397" class="cls-4"/>
+      </g>
+      <polygon points="3068.857,702.907 3068.857,376.015 3213.534,376.015 3213.534,619.523 3411.105,619.523 3494.49,702.907" class="cls-5"/>
+      <polygon points="1948.236,537.215 1782.574,371.553 1985.557,371.553 2049.727,435.724 2113.898,371.553 2316.881,371.553 2151.219,537.215 2316.911,702.907 2113.928,702.907 2049.727,638.707 1985.527,702.907 1782.544,702.907" class="cls-5"/>
+      <polygon points="2375.597,427.726 2431.77,371.553 2954.926,371.553 2871.542,454.938 2519.103,454.938 2519.103,495.538 2932.358,495.538 2848.974,578.923 2519.103,578.923 2519.103,619.523 3010.17,619.523 2926.786,702.907 2375.597,702.907" class="cls-5"/>
+      <polygon points="1147.971,427.726 1204.144,371.553 1727.3,371.553 1643.915,454.938 1291.477,454.938 1291.477,495.538 1704.732,495.538 1621.347,578.923 1291.477,578.923 1291.477,619.523 1782.544,619.523 1699.16,702.907 1147.971,702.907" class="cls-5"/>
+    </g>
+  </g>
+</svg>

@@ -17,6 +17,6 @@
     <ProjectReference Include="../Club.Core/Club.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="Assets/playcorelogo.png" />
+    <Resource Include="Assets/vexel.png" />
   </ItemGroup>
 </Project>

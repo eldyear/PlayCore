@@ -1367,7 +1367,7 @@ public partial class MainWindow : Window
             GetWindowText(hwnd, sb, sb.Capacity);
             var title = sb.ToString().Trim();
             if (title.Length == 0) return true;
-            if (title == "Program Manager" || title == "PlayCore") return true;
+            if (title == "Program Manager" || title == "Vexel") return true;
             result.Add(new WinInfo { Hwnd = hwnd, Title = title, Icon = GetWindowIcon(hwnd) });
             return true;
         }, IntPtr.Zero);
