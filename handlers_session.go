@@ -309,11 +309,24 @@ func sessionStartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ПК свободен?
+	// ПК свободен и доступен?
 	var curSess int64
-	err := db.QueryRow("SELECT current_session_id FROM pcs WHERE id = ?", req.PCID).Scan(&curSess)
+	var isOnline, maintenance int
+	err := db.QueryRow("SELECT current_session_id, is_online, maintenance FROM pcs WHERE id = ?", req.PCID).Scan(&curSess, &isOnline, &maintenance)
 	if err == sql.ErrNoRows {
 		writeErr(w, 404, "ПК не найден")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "Ошибка БД")
+		return
+	}
+	if maintenance == 1 {
+		writeErr(w, 400, "ПК в обслуживании — сеанс запустить нельзя")
+		return
+	}
+	if isOnline == 0 {
+		writeErr(w, 400, "ПК выключен или недоступен")
 		return
 	}
 	if curSess > 0 {

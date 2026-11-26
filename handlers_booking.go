@@ -64,6 +64,16 @@ func bookingCreateHandler(w http.ResponseWriter, r *http.Request) {
 	if req.Kind == "" {
 		req.Kind = "blue"
 	}
+	// ПК в обслуживании — бронь создать нельзя
+	var maintenance int
+	if err := db.QueryRow("SELECT maintenance FROM pcs WHERE id = ?", req.PCID).Scan(&maintenance); err != nil {
+		writeErr(w, 404, "ПК не найден")
+		return
+	}
+	if maintenance == 1 {
+		writeErr(w, 400, "ПК в обслуживании — бронь создать нельзя")
+		return
+	}
 	id, err := insertID("INSERT INTO bookings (pc_id, client, phone, start_at, end_at, kind, status, created_at) VALUES (?,?,?,?,?,?,?,?)",
 		req.PCID, req.Client, req.Phone, req.StartAt, req.EndAt, req.Kind, "active", nowUnix())
 	if err != nil {

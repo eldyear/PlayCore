@@ -350,8 +350,8 @@
                    class="w-full h-9 px-3 rounded-lg bg-ss-panel border border-ss-border text-[13px] text-white placeholder-ss-muted focus:outline-none focus:border-ss-blue" />
           </div>
 
-          <!-- Левая плавающая панель-легенда и фильтры -->
-          <div class="fixed left-4 md:left-[264px] top-20 z-20 flex items-start gap-2.5">
+          <!-- Нижняя панель-легенда и фильтры -->
+          <div class="fixed left-1/2 -translate-x-1/2 bottom-4 z-20 flex items-center gap-2.5">
             <!-- Синяя кнопка сворачивания/разворачивания легенды -->
             <button id="legend-toggle-btn" onclick="toggleLegendPanel()" title="Показать/скрыть легенду статусов"
                     class="w-10 h-10 rounded-xl bg-ss-blue hover:bg-ss-blueHover text-white shadow-lg shadow-ss-blue/25 flex items-center justify-center transition shrink-0">
@@ -361,34 +361,36 @@
               </svg>
             </button>
 
-            <!-- Карточка легенды -->
-            <div id="legend-panel" class="w-60 rounded-xl bg-ss-panel/95 backdrop-blur-md border border-ss-border shadow-2xl p-3 text-[12.5px] transition-all">
-              <div class="flex items-center justify-between pb-2 mb-1.5 border-b border-ss-border/60">
+            <!-- Карточка легенды (горизонтальная нижняя панель) -->
+            <div id="legend-panel" class="max-w-[92vw] rounded-xl bg-ss-panel/95 backdrop-blur-md border border-ss-border shadow-2xl px-4 py-2.5 text-[12.5px] transition-all">
+              <div class="flex items-center gap-4 flex-wrap">
                 <span class="text-xs font-semibold text-ss-muted uppercase tracking-wider">Статусы ПК</span>
+                <div id="legend-items-container" class="flex items-center gap-1.5 flex-wrap"></div>
                 <button id="reset-status-filter-btn" onclick="setStatusFilter(null)" class="hidden text-[11px] text-ss-blue hover:underline">Сбросить</button>
-              </div>
-              <div id="legend-items-container" class="space-y-0.5"></div>
-
-              <!-- Легенда залов -->
-              <div class="mt-3 pt-2.5 border-t border-ss-border/60">
-                <div class="text-[11px] font-semibold text-ss-muted uppercase tracking-wider mb-2">Зоны зала</div>
-                <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-                  <div class="flex items-center gap-1.5 text-ss-muted"><span class="w-2.5 h-2.5 rounded-sm border border-[#2E7CF6] bg-[#2E7CF6]/15"></span>Общий зал</div>
-                  <div class="flex items-center gap-1.5 text-ss-muted"><span class="w-2.5 h-2.5 rounded-sm border border-[#22C55E] bg-[#22C55E]/15"></span>Стандарт+</div>
-                  <div class="flex items-center gap-1.5 text-ss-muted"><span class="w-2.5 h-2.5 rounded-sm border border-[#EF4444] bg-[#EF4444]/15"></span>VIP зона</div>
-                  <div class="flex items-center gap-1.5 text-ss-muted"><span class="w-2.5 h-2.5 rounded-sm border border-[#8B5CF6] bg-[#8B5CF6]/15"></span>Bootcamp</div>
-                </div>
+                <span class="w-px h-5 bg-ss-border/60"></span>
+                <span class="text-[11px] font-semibold text-ss-muted uppercase tracking-wider">Зоны</span>
+                <span class="flex items-center gap-1.5 text-ss-muted"><span class="w-2.5 h-2.5 rounded-sm border border-[#2E7CF6] bg-[#2E7CF6]/15"></span>Общий зал</span>
+                <span class="flex items-center gap-1.5 text-ss-muted"><span class="w-2.5 h-2.5 rounded-sm border border-[#22C55E] bg-[#22C55E]/15"></span>Стандарт+</span>
+                <span class="flex items-center gap-1.5 text-ss-muted"><span class="w-2.5 h-2.5 rounded-sm border border-[#EF4444] bg-[#EF4444]/15"></span>VIP</span>
+                <span class="flex items-center gap-1.5 text-ss-muted"><span class="w-2.5 h-2.5 rounded-sm border border-[#8B5CF6] bg-[#8B5CF6]/15"></span>Bootcamp</span>
               </div>
             </div>
           </div>
 
           <!-- Сетка зала с квадратными карточками ПК (11 колонок x 6 рядов как на скриншоте) -->
-          <div class="min-w-[820px] max-w-[1160px] mx-auto pt-2 pb-16 pl-12 md:pl-56">
+          <div class="min-w-[820px] max-w-[1160px] mx-auto pt-2 pb-24 px-6">
             <div class="flex items-center justify-between mb-3 px-1">
               <div class="text-xs text-ss-muted flex items-center gap-2">
                 <span id="map-edit-hint">Клик по карточке — детали ПК (Ctrl+клик — групповой выбор)</span>
                 <button id="map-edit-btn" onclick="toggleEditMode()" title="Редактировать расположение (перетаскивание)"
                         class="hidden px-2.5 py-1 rounded-lg bg-ss-card text-ss-text border border-ss-border hover:border-ss-blue hover:text-ss-blue text-xs transition">✏️ Редактировать</button>
+                <div id="map-edit-controls" class="hidden items-center gap-2">
+                  <span class="text-ss-muted">Колонки:</span>
+                  <button onclick="changeGridCols(-1)" class="w-7 h-7 rounded-lg bg-ss-card border border-ss-border text-white hover:border-ss-blue text-sm leading-none">−</button>
+                  <span id="grid-cols-label" class="text-white font-semibold w-5 text-center">11</span>
+                  <button onclick="changeGridCols(1)" class="w-7 h-7 rounded-lg bg-ss-card border border-ss-border text-white hover:border-ss-blue text-sm leading-none">+</button>
+                  <button id="wall-mode-btn" onclick="toggleWallMode()" class="px-2.5 py-1 rounded-lg bg-ss-card text-ss-text border border-ss-border hover:border-ss-blue text-xs transition">🧱 Стены</button>
+                </div>
               </div>
               <div class="flex items-center gap-2 text-xs">
                 <span class="text-ss-muted">Свободно:</span>
@@ -398,7 +400,7 @@
               </div>
             </div>
 
-            <div id="club-map-grid" class="grid grid-cols-11 gap-2.5">
+            <div id="club-map-grid" class="grid gap-2.5" style="grid-template-columns: repeat(11, minmax(0, 1fr));">
               <!-- Ячейки генерируются JS -->
             </div>
           </div>
@@ -802,8 +804,15 @@
       draggedBookingId: null,
       calls: [],
       dismissedNotifs: [],
-      seenCallIds: []
+      seenCallIds: [],
+      gridCols: 11,
+      walls: [],
+      wallMode: false
     };
+
+    // восстановить настройки карты (колонки, стены)
+    try { state.gridCols = Math.min(20, Math.max(4, parseInt(localStorage.getItem('vexelGridCols') || '11', 10) || 11)); } catch (e) {}
+    try { state.walls = JSON.parse(localStorage.getItem('vexelWalls') || '[]') || []; } catch (e) {}
 
     // снапшот открытой карточки ПК (для обновления drawer'а при изменении данных)
     let drawerSnapshot = '';
@@ -828,6 +837,9 @@
     function mapPc(p, index) {
       const status = p.status === 'busy' ? 'active' : (p.status === 'offline' ? 'off' : (p.status === 'maintenance' ? 'maintenance' : 'free'));
       const paused = p.session_paused === true;
+      const isOpen = p.session_open === true;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const elapsed = p.session_started_at ? Math.max(0, nowSec - p.session_started_at) : 0;
       let faceitVerdict = null;
       try { faceitVerdict = JSON.parse(p.compliance || '').verdict || null; } catch (e) { /* нет отчёта FACEIT */ }
       return {
@@ -838,8 +850,9 @@
         gridPos: p.layout > 0 ? (p.layout - 1) : -1, // 0 = авто (расставим ниже), иначе слот 0..76 = layout 1..77
         status,
         paused,
-        timeText: status === 'active' ? (paused ? 'Пауза' : fmtRemain(p.remaining_seconds)) : '',
-        timerSec: status === 'active' ? p.remaining_seconds : 0,
+        countingUp: isOpen && status === 'active' && !paused,
+        timeText: status === 'active' ? (paused ? 'Пауза' : (isOpen ? formatSeconds(elapsed) : fmtRemain(p.remaining_seconds))) : '',
+        timerSec: status === 'active' ? (isOpen ? elapsed : p.remaining_seconds) : 0,
         client: p.client_name || null,
         phone: '',
         tariff: '',
@@ -1107,17 +1120,15 @@
       const container = document.getElementById('legend-items-container');
       container.innerHTML = items.map(item => {
         if (item.type === 'divider') {
-          return `<div class="pt-2 pb-1 px-1.5 text-[11px] font-medium text-ss-dim border-t border-ss-border/50 mt-1.5">${item.title}</div>`;
+          return `<span class="px-1 text-[11px] font-medium text-ss-dim border-l border-ss-border/60 ml-1.5">${item.title}</span>`;
         }
         const isActive = state.statusFilter === item.key;
         return `
           <button onclick="setStatusFilter('${item.key}')"
-                  class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg transition text-left ${isActive ? 'bg-ss-blueSoft text-white ring-1 ring-ss-blue/40' : 'hover:bg-white/[0.04] text-ss-text'}">
-            <span class="flex items-center gap-2.5 truncate">
-              <span class="w-4 h-4 flex items-center justify-center shrink-0">${item.icon}</span>
-              <span class="truncate">${item.label}</span>
-            </span>
-            <span class="text-xs font-medium ${isActive ? 'text-ss-blue' : 'text-ss-muted'} ml-2">${item.count}</span>
+                  class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg transition text-left ${isActive ? 'bg-ss-blueSoft text-white ring-1 ring-ss-blue/40' : 'hover:bg-white/[0.04] text-ss-text'}">
+            <span class="w-4 h-4 flex items-center justify-center shrink-0">${item.icon}</span>
+            <span>${item.label}</span>
+            <span class="text-xs font-medium ${isActive ? 'text-ss-blue' : 'text-ss-muted'}">${item.count}</span>
           </button>
         `;
       }).join('');
@@ -1171,7 +1182,8 @@
     // Рендер сетки 11 x 7 (77 слотов)
     function renderClubMap() {
       const grid = document.getElementById('club-map-grid');
-      const totalSlots = 77;
+      const totalSlots = state.gridCols * 7;
+      grid.style.gridTemplateColumns = `repeat(${state.gridCols}, minmax(0, 1fr))`;
       const pcBySlot = {};
       state.pcs.forEach(pc => { pcBySlot[pc.gridPos] = pc; });
 
@@ -1179,13 +1191,23 @@
       for (let slot = 0; slot < totalSlots; slot++) {
         const pc = pcBySlot[slot];
         if (!pc) {
-          // Пустая фоновая ячейка сетки (можно перетащить сюда ПК)
+          // Стена (нарисована в редакторе)
+          if (state.walls.includes(slot)) {
+            html += `
+              <div data-slot="${slot}" class="aspect-square rounded-xl bg-[#2A3140] border border-ss-border relative overflow-hidden">
+                <div class="absolute inset-0 opacity-25" style="background: repeating-linear-gradient(45deg, #9ca3af 0 6px, #4b5563 6px 12px);"></div>
+              </div>
+            `;
+            continue;
+          }
+          // Пустая фоновая ячейка сетки (можно перетащить сюда ПК / нарисовать стену)
           html += `
             <div data-slot="${slot}"
+                 ${state.wallMode ? `onclick="toggleWall(${slot})"` : ''}
                  ondragover="onSlotDragOver(event)"
                  ondragleave="onSlotDragLeave(event)"
                  ondrop="onSlotDrop(event, ${slot})"
-                 class="aspect-square rounded-xl bg-[#151A24]/75 border border-white/[0.03] transition-colors">
+                 class="aspect-square rounded-xl transition-colors ${state.wallMode ? 'bg-[#151A24]/60 border border-dashed border-ss-border/50 cursor-crosshair hover:bg-ss-blue/15' : 'bg-[#151A24]/75 border border-white/[0.03]'}">
             </div>
           `;
           continue;
@@ -1248,10 +1270,11 @@
         // Нижний статус карточки
         let bottomHtml = '';
         if (pc.status === 'active') {
-          const isUrgent = pc.timerSec > 0 && pc.timerSec < 600 && pc.id !== 'pc-08';
+          const isUrgent = !pc.countingUp && pc.timerSec > 0 && pc.timerSec < 600 && pc.id !== 'pc-08';
           bottomHtml = `
             <div class="text-[11px] font-medium truncate flex items-center gap-1" style="color: ${isUrgent ? '#60A5FA' : bottomColor}">
               ${isUrgent ? '<span class="w-1.5 h-1.5 rounded-full bg-ss-blue animate-pulse"></span>' : ''}
+              ${pc.countingUp ? '<span class="text-emerald-400 font-bold leading-none">↑</span>' : ''}
               <span>${pc.timeText}</span>
             </div>
           `;
@@ -1469,12 +1492,8 @@
                 Завершить сеанс
               </button>
             ` : `
-              <button onclick="openSessionModal('${pc.id}')" class="py-2 px-2.5 rounded-lg bg-ss-blue hover:bg-ss-blueHover text-white font-medium transition">
-                Запустить сеанс
-              </button>
-              <button onclick="openBookingModal('${pc.id}')" class="py-2 px-2.5 rounded-lg bg-ss-blueSoft hover:bg-ss-blue/25 text-ss-blue border border-ss-blue/30 font-medium transition">
-                + Забронировать
-              </button>
+              ${pc.status === 'free' ? `<button onclick="openSessionModal('${pc.id}')" class="py-2 px-2.5 rounded-lg bg-ss-blue hover:bg-ss-blueHover text-white font-medium transition">Запустить сеанс</button>` : `<div class="py-2 px-2.5 rounded-lg bg-ss-card text-ss-dim border border-ss-border text-center">${pc.status === 'maintenance' ? 'В обслуживании' : 'ПК выключен'}</div>`}
+              ${pc.status !== 'maintenance' ? `<button onclick="openBookingModal('${pc.id}')" class="py-2 px-2.5 rounded-lg bg-ss-blueSoft hover:bg-ss-blue/25 text-ss-blue border border-ss-blue/30 font-medium transition">+ Забронировать</button>` : ''}
             `}
             ${manage ? `
             <button onclick="togglePcMaintenance('${pc.id}')" class="py-2 px-2.5 rounded-lg bg-ss-panel hover:bg-white/[0.04] text-orange-400 border border-ss-border font-medium transition">
@@ -1659,9 +1678,13 @@
     function updateEditModeUI() {
       const btn = document.getElementById('map-edit-btn');
       const hint = document.getElementById('map-edit-hint');
+      const controls = document.getElementById('map-edit-controls');
+      const colsLabel = document.getElementById('grid-cols-label');
+      if (colsLabel) colsLabel.textContent = state.gridCols;
       if (!btn) return;
       if (!isAdminPlus()) {
         btn.classList.add('hidden');
+        if (controls) controls.classList.add('hidden');
         if (hint) hint.textContent = 'Клик по карточке — детали ПК (Ctrl+клик — групповой выбор)';
         return;
       }
@@ -1669,12 +1692,43 @@
       if (state.editMode) {
         btn.textContent = '✓ Готово';
         btn.classList.add('text-ss-blue', 'border-ss-blue');
-        if (hint) hint.textContent = 'Режим редактирования: перетаскивайте карточки на нужные места.';
+        if (hint) hint.textContent = 'Режим редактирования: перетаскивайте карточки, клик по пустой ячейке в режиме «Стены» — нарисовать/стереть стену.';
+        if (controls) { controls.classList.remove('hidden'); controls.classList.add('flex'); }
       } else {
         btn.textContent = '✏️ Редактировать';
         btn.classList.remove('text-ss-blue', 'border-ss-blue');
         if (hint) hint.textContent = 'Клик по карточке — детали ПК (Ctrl+клик — групповой выбор)';
+        state.wallMode = false;
+        const wb = document.getElementById('wall-mode-btn');
+        if (wb) { wb.classList.remove('bg-ss-blue', 'text-white', 'border-ss-blue'); }
+        if (controls) { controls.classList.add('hidden'); controls.classList.remove('flex'); }
       }
+    }
+
+    function changeGridCols(delta) {
+      state.gridCols = Math.min(20, Math.max(4, state.gridCols + delta));
+      try { localStorage.setItem('vexelGridCols', String(state.gridCols)); } catch (e) {}
+      updateEditModeUI();
+      renderClubMap();
+    }
+
+    function toggleWallMode() {
+      state.wallMode = !state.wallMode;
+      const wb = document.getElementById('wall-mode-btn');
+      if (wb) {
+        wb.classList.toggle('bg-ss-blue', state.wallMode);
+        wb.classList.toggle('text-white', state.wallMode);
+        wb.classList.toggle('border-ss-blue', state.wallMode);
+      }
+      renderClubMap();
+    }
+
+    function toggleWall(slot) {
+      const idx = state.walls.indexOf(slot);
+      if (idx >= 0) state.walls.splice(idx, 1);
+      else state.walls.push(slot);
+      try { localStorage.setItem('vexelWalls', JSON.stringify(state.walls)); } catch (e) {}
+      renderClubMap();
     }
 
     function openBulkModal() {
@@ -3193,7 +3247,13 @@
       setInterval(() => {
         let needReRender = false;
         state.pcs.forEach(pc => {
-          if (pc.status === 'active' && pc.timerSec > 0) {
+          if (pc.status !== 'active') return;
+          if (pc.countingUp) {
+            // открытый тариф — отсчёт вверх от нуля
+            pc.timerSec += 1;
+            pc.timeText = formatSeconds(pc.timerSec);
+            needReRender = true;
+          } else if (pc.timerSec > 0) {
             pc.timerSec -= 1;
             if (pc.timeText.includes(':')) {
               pc.timeText = formatSeconds(pc.timerSec);

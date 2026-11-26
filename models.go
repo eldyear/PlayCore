@@ -65,6 +65,7 @@ type PC struct {
 	SessionStartedAt   int64  `json:"session_started_at"`
 	ClientName         string `json:"client_name,omitempty"`
 	SessionPaused      bool   `json:"session_paused"` // сессия на паузе (для кнопки ▶)
+	SessionOpen        bool   `json:"session_open"`   // открытый тариф: отсчёт времени вверх
 	LastSessionAmount  float64 `json:"last_session_amount"`  // итог последнего завершённого сеанса
 	LastSessionSeconds int64   `json:"last_session_seconds"` // его фактическое время
 	LastSessionEndedAt int64   `json:"last_session_ended_at"`

@@ -15,7 +15,7 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 		SELECT p.id, p.name, p.zone, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes, p.compliance,
 			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.disks, p.shell_ok,
 			COALESCE(s.id,0), COALESCE(s.ends_at,0), COALESCE(s.started_at,0), COALESCE(s.client_id,0), COALESCE(c.name,''),
-			COALESCE(s.status,''), COALESCE(s.paused_at,0)
+			COALESCE(s.status,''), COALESCE(s.paused_at,0), COALESCE(s.open,0)
 		FROM pcs p
 		LEFT JOIN sessions s ON s.id = p.current_session_id AND s.status IN ('active','paused')
 		LEFT JOIN clients c ON c.id = s.client_id
@@ -32,14 +32,15 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 		var p PC
 		var sessID, endsAt, startedAt, clientID, pausedAt int64
 		var clientName, sessStatus string
-		var isOnline, maintenance, shellOk int
+		var isOnline, maintenance, shellOk, sessionOpen int
 		var disksJSON string
 		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes, &p.Compliance,
 			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &disksJSON, &shellOk,
-			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt)
+			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt, &sessionOpen)
 		p.IsOnline = isOnline == 1
 		p.Maintenance = maintenance == 1
 		p.ShellOk = shellOk == 1
+		p.SessionOpen = sessionOpen == 1
 		p.Disks = parseDisks(disksJSON)
 
 		if p.Maintenance {
