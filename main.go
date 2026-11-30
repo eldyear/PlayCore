@@ -118,7 +118,6 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/pcs/{id}/wake", authMiddleware(pcWakeHandler))
 	mux.HandleFunc("POST /api/agent/command-ack", agentCommandAckHandler)
 	mux.HandleFunc("POST /api/agent/message-ack", agentMessageAckHandler)
-	mux.HandleFunc("POST /api/agent/compliance", agentComplianceHandler)
 	mux.HandleFunc("POST /api/agent/hardware", agentHardwareHandler)
 	mux.HandleFunc("POST /api/agent/shell", agentShellHandler)
 	mux.HandleFunc("POST /api/agent/client-login", agentClientLoginHandler)

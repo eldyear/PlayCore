@@ -629,24 +629,6 @@ func validCommand(kind string) bool {
 	return kind == "close_apps" || kind == "shutdown" || kind == "reboot" || kind == "exit_to_admin"
 }
 
-// agentComplianceHandler — приём отчёта готовности FACEIT от агента.
-func agentComplianceHandler(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		PCID   int64           `json:"pc_id"`
-		Report json.RawMessage `json:"report"`
-	}
-	if err := jsonDecode(r, &req); err != nil || req.PCID <= 0 {
-		writeErr(w, 400, "Некорректный запрос")
-		return
-	}
-	if !checkPCAgentAuth(r, req.PCID) {
-		writeErr(w, 401, "Неверный токен агента")
-		return
-	}
-	db.Exec("UPDATE pcs SET compliance = ?, last_seen = ? WHERE id = ?", string(req.Report), nowUnix(), req.PCID)
-	writeJSON(w, 200, map[string]bool{"ok": true})
-}
-
 // agentHardwareHandler — приём данных о железе и дисках от агента.
 func agentHardwareHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {

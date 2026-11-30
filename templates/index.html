@@ -757,7 +757,7 @@
         { id: 'st-23', num: '23', hostName: 'PC - 23', zone: 'Стандарт+', gridPos: 49, status: 'active', timeText: 'до 16:00', timerSec: 3600, client: 'Aether', phone: '+7 (900) 111-22-33', tariff: '2 часа (День)', sessionRange: '14:00 → 16:00', alert: null, comment: '' },
         { id: 'st-24', num: '24', hostName: 'PC - 24', zone: 'Общий зал', gridPos: 68, status: 'locked', timeText: '', timerSec: 0, client: null, phone: '', tariff: '', sessionRange: '', alert: 'locked', comment: 'Заблокирован до проверки оплаты.' },
         { id: 'st-25', num: '25', hostName: 'PC - 25', zone: 'Общий зал', gridPos: 69, status: 'locked', timeText: 'до 16:00', timerSec: 3600, client: 'LockTest', phone: '', tariff: '1 час', sessionRange: '15:00 → 16:00', alert: 'locked', comment: '' },
-        { id: 'st-26', num: '26', hostName: 'PC - 26', zone: 'Общий зал', gridPos: 73, status: 'free', timeText: '', timerSec: 0, client: null, phone: '', tariff: '', sessionRange: '', alert: 'config_changed', comment: 'Обнаружено изменение объёма ОЗУ (конфигурация изменена).' }
+        { id: 'st-26', num: '26', hostName: 'PC - 26', zone: 'Общий зал', gridPos: 73, status: 'free', timeText: '', timerSec: 0, client: null, phone: '', tariff: '', sessionRange: '', alert: null, comment: '' }
       ];
     }
 
@@ -840,8 +840,6 @@
       const isOpen = p.session_open === true;
       const nowSec = Math.floor(Date.now() / 1000);
       const elapsed = p.session_started_at ? Math.max(0, nowSec - p.session_started_at) : 0;
-      let faceitVerdict = null;
-      try { faceitVerdict = JSON.parse(p.compliance || '').verdict || null; } catch (e) { /* нет отчёта FACEIT */ }
       return {
         id: 'pc-' + p.id,
         num: p.name,
@@ -857,7 +855,7 @@
         phone: '',
         tariff: '',
         sessionRange: '',
-        alert: (p.shell_ok === false) ? 'no_shell' : (faceitVerdict === 'fail' ? 'config_changed' : null),
+        alert: (p.shell_ok === false) ? 'no_shell' : null,
         comment: p.comment || '',
         cpu: p.cpu || '', ram: p.ram || '', gpu: p.gpu || '',
         disks: p.disks || [],
@@ -867,8 +865,7 @@
         isOnline: p.is_online,
         lastSessionAmount: p.last_session_amount || 0,
         lastSessionSeconds: p.last_session_seconds || 0,
-        lastSessionEndedAt: p.last_session_ended_at || 0,
-        faceitVerdict
+        lastSessionEndedAt: p.last_session_ended_at || 0
       };
     }
     function fmtGb(bytes) {
@@ -1100,7 +1097,6 @@
         active: pcs.filter(p => p.status === 'active').length,
         booked: pcs.filter(p => getPcBookings(p.id).length > 0).length,
         maintenance: pcs.filter(p => p.status === 'maintenance' || p.alert === 'maintenance').length,
-        config_changed: pcs.filter(p => p.alert === 'config_changed').length,
         no_shell: pcs.filter(p => p.alert === 'no_shell').length,
         locked: pcs.filter(p => p.paused === true).length,
       };
@@ -1113,7 +1109,6 @@
         { key: 'locked', label: 'На паузе', count: counts.locked, color: '#9CA3AF', icon: lockSvg('#9CA3AF') },
         { type: 'divider', title: 'Обслуживание' },
         { key: 'maintenance', label: 'В обслуживании', count: counts.maintenance, color: '#F97316', icon: coneSvg('#F97316') },
-        { key: 'config_changed', label: 'Изменена конфигурация', count: counts.config_changed, color: '#F97316', icon: `<span class="w-3.5 h-3.5 rounded-full bg-orange-500/20 flex items-center justify-center"><span class="w-2 h-2 rounded-full bg-orange-500"></span></span>` },
         { key: 'no_shell', label: 'Снят шелл', count: counts.no_shell, color: '#EF4444', icon: noShellSvg('#EF4444') },
       ];
 
@@ -1162,7 +1157,6 @@
         case 'active': return pc.status === 'active';
         case 'booked': return getPcBookings(pc.id).length > 0;
         case 'maintenance': return pc.status === 'maintenance' || pc.alert === 'maintenance';
-        case 'config_changed': return pc.alert === 'config_changed';
         case 'high_access': return pc.alert === 'high_access';
         case 'no_connection': return pc.alert === 'no_connection';
         case 'no_shell': return pc.alert === 'no_shell';
@@ -1262,7 +1256,6 @@
         if (pc.alert === 'high_access') topRightIcons += toolsSvg('#EF4444');
         if (pc.alert === 'no_shell') topRightIcons += noShellSvg('#EF4444');
         if (pc.alert === 'maintenance') topRightIcons += coneSvg('#F97316');
-        if (pc.alert === 'config_changed') topRightIcons += `<span class="w-2.5 h-2.5 rounded-full bg-orange-500 ring-2 ring-orange-500/30"></span>`;
         if (pc.status === 'locked' || pc.alert === 'locked') topRightIcons += lockSvg('#9CA3AF');
         if (hasBooking && pc.id !== 'pc-08') topRightIcons += calendarSvg(zoneStyle.badgeText);
         if (pc.status === 'off' || pc.status === 'free') topRightIcons += powerSvg(pc.status === 'free' ? '#22C55E' : '#6B7280');
@@ -1534,11 +1527,6 @@
 
         <!-- Характеристики железа (как на втором скриншоте) -->
         <div class="mt-5 space-y-4 text-[13px]">
-          ${pc.faceitVerdict ? `
-          <div class="flex items-center justify-between">
-            <div class="text-xs text-ss-muted">FACEIT готовность</div>
-            <span class="px-2 py-0.5 rounded-md text-xs font-medium ${pc.faceitVerdict === 'ok' ? 'bg-emerald-500/15 text-emerald-400' : pc.faceitVerdict === 'warn' ? 'bg-yellow-500/15 text-yellow-400' : 'bg-red-500/15 text-red-400'}">${pc.faceitVerdict === 'ok' ? 'Готов' : pc.faceitVerdict === 'warn' ? 'Предупреждение' : 'Не готов'}</span>
-          </div>` : ''}
           <div>
             <div class="text-xs text-ss-muted">Процессор</div>
             <div class="text-white font-medium mt-0.5">${pc.cpu || '—'}</div>
@@ -3151,9 +3139,6 @@
       if (maint.length > 0) {
         items.push({ cls: 'text-ss-muted', title: 'В обслуживании', text: `${maint.length} ПК в обслуживании: ${maint.map(p => esc(p.hostName)).join(', ')}.` });
       }
-      state.pcs.filter(p => p.alert === 'config_changed').forEach(p => {
-        items.push({ cls: 'text-ss-red', title: 'Изменена конфигурация', text: `${esc(p.hostName)}: не пройдена проверка FACEIT.` });
-      });
       items.forEach(n => { n.key = n.title + '|' + n.text; });
       const visible = items.filter(n => !state.dismissedNotifs.includes(n.key));
       const dot = document.getElementById('notif-dot');

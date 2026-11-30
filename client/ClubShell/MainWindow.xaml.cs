@@ -102,8 +102,6 @@ public partial class MainWindow : Window
     private HwndSource _hwndSource;
     private System.Windows.Threading.DispatcherTimer _timer;
     private long _bgVersion = -1;
-    private bool _complianceBusy;
-    private long _nextComplianceAt;
     private bool _hardwareBusy;
     private long _nextHardwareAt;
     private bool _muted;
@@ -180,11 +178,10 @@ public partial class MainWindow : Window
             UpdateNetStatus();
             UpdateVolumeSlider();
             _ = LoadBackgroundAsync();
-            // Откладываем ресурсоёмкие проверки (FACEIT/железо — PowerShell+WMI),
+            // Откладываем ресурсоёмкую проверку железа (PowerShell+WMI),
             // чтобы не грузить ПК сразу после входа в систему.
             var _nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             _nextHardwareAt = _nowSec + 20;
-            _nextComplianceAt = _nowSec + 35;
             Log.Write("агент запущен, ПК #" + _cfg.PcId + ", сервер " + _cfg.ServerUrl);
             await PollLoopAsync();
         }
@@ -670,31 +667,6 @@ public partial class MainWindow : Window
         return bmp;
     }
 
-    private async Task SendComplianceAsync()
-    {
-        if (_complianceBusy) return;
-        _complianceBusy = true;
-        try
-        {
-            // PowerShell/WMI блокирует поток — собираем в фоне
-            var report = await Task.Run(ComplianceChecker.Collect);
-            await _client.PostComplianceAsync(report);
-            _nextComplianceAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600;
-        }
-        catch (Exception ex)
-        {
-            Log.Write("compliance: " + ex.Message);
-            bool auth = ex is System.Net.Http.HttpRequestException hre && hre.StatusCode == System.Net.HttpStatusCode.Unauthorized;
-            if (auth) Log.Write("compliance: НЕВЕРНЫЙ ТОКЕН — проверьте pc_token в agent.json");
-            // при неверном токене ретраить каждые 5 мин бессмысленно — ждём час (не спамим PowerShell)
-            _nextComplianceAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (auth ? 3600 : 300);
-        }
-        finally
-        {
-            _complianceBusy = false;
-        }
-    }
-
     private async Task SendHardwareAsync()
     {
         if (_hardwareBusy) return;
@@ -877,10 +849,6 @@ public partial class MainWindow : Window
                 }
             }
             catch { }
-
-            // FACEIT-отчёт: при старте и раз в час
-            if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _nextComplianceAt)
-                _ = SendComplianceAsync();
 
             // Железо и диски: при старте и раз в час
             if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _nextHardwareAt)

@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Club.Core;
 
 /// <summary>
-/// HTTP-клиент сервера: опрос статуса, подтверждение команд, отчёт FACEIT, проверка пароля.
+/// HTTP-клиент сервера: опрос статуса, подтверждение команд, отчёт железа, проверка пароля.
 /// Переносимая логика — не зависит от UI и Windows.
 /// </summary>
 public class ServerClient
@@ -39,11 +39,6 @@ public class ServerClient
     public async Task AckMessageAsync(long messageId)
     {
         await PostJsonAsync("/api/agent/message-ack", new { id = messageId });
-    }
-
-    public async Task PostComplianceAsync(ComplianceReport report)
-    {
-        await PostJsonAsync("/api/agent/compliance", new { pc_id = _cfg.PcId, report });
     }
 
     public async Task PostHardwareAsync(HardwareReport report)
