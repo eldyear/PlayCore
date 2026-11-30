@@ -684,7 +684,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Log.Write("compliance: " + ex.Message);
-            _nextComplianceAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300; // повтор через 5 мин
+            bool auth = ex is System.Net.Http.HttpRequestException hre && hre.StatusCode == System.Net.HttpStatusCode.Unauthorized;
+            if (auth) Log.Write("compliance: НЕВЕРНЫЙ ТОКЕН — проверьте pc_token в agent.json");
+            // при неверном токене ретраить каждые 5 мин бессмысленно — ждём час (не спамим PowerShell)
+            _nextComplianceAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (auth ? 3600 : 300);
         }
         finally
         {
@@ -705,7 +708,9 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Log.Write("hardware: " + ex.Message);
-            _nextHardwareAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 600; // повтор через 10 мин
+            bool auth = ex is System.Net.Http.HttpRequestException hre && hre.StatusCode == System.Net.HttpStatusCode.Unauthorized;
+            if (auth) Log.Write("hardware: НЕВЕРНЫЙ ТОКЕН — проверьте pc_token в agent.json");
+            _nextHardwareAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (auth ? 3600 : 600);
         }
         finally
         {
