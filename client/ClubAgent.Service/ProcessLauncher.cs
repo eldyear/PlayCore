@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
+using Microsoft.Win32;
 
 namespace Club.Agent.Service;
 
@@ -28,6 +31,14 @@ public static class ProcessLauncher
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("userenv.dll", SetLastError = true)]
+    private static extern bool CreateEnvironmentBlock(out IntPtr lpEnvironment, IntPtr hToken, bool bInherit);
+
+    [DllImport("userenv.dll")]
+    private static extern bool DestroyEnvironmentBlock(IntPtr lpEnvironment);
+
+    private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct STARTUPINFO
@@ -61,35 +72,48 @@ public static class ProcessLauncher
         public int dwThreadId;
     }
 
-    public static void LaunchInUserSession(string exePath)
+    /// <summary>
+    /// Снимает зависший лаунчер и запускает новый. Только для учётной записи, где установлен
+    /// киоск: администратору, вошедшему под своим именем, лаунчер не мешает.
+    /// </summary>
+    public static bool RestartShell(string exePath)
     {
         var sessionId = WTSGetActiveConsoleSessionId();
-        if (sessionId == 0xFFFFFFFF) return;
+        if (sessionId == 0xFFFFFFFF || !WTSQueryUserToken(sessionId, out var token)) return false;
 
-        if (!WTSQueryUserToken(sessionId, out var token)) return;
-
+        var env = IntPtr.Zero;
         try
         {
-            var si = new STARTUPINFO
-            {
-                cb = Marshal.SizeOf<STARTUPINFO>(),
-                lpDesktop = @"winsta0\default"
-            };
-            var cmd = new StringBuilder("\"" + exePath + "\"");
-            var ok = CreateProcessAsUser(
-                token, null, cmd,
-                IntPtr.Zero, IntPtr.Zero, false, 0,
-                IntPtr.Zero, null, ref si, out var pi);
+            if (!IsKioskUser(token)) return false;
 
-            if (ok)
-            {
-                CloseHandle(pi.hProcess);
-                CloseHandle(pi.hThread);
-            }
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exePath)))
+                try
+                {
+                    if (p.SessionId == sessionId) { p.Kill(); p.WaitForExit(5000); }
+                }
+                catch { }
+
+            CreateEnvironmentBlock(out env, token, false); // иначе у игр будет окружение SYSTEM
+            var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), lpDesktop = @"winsta0\default" };
+            var cmd = new StringBuilder("\"" + exePath + "\"");
+            if (!CreateProcessAsUser(token, null, cmd, IntPtr.Zero, IntPtr.Zero, false, CREATE_UNICODE_ENVIRONMENT,
+                    env, Path.GetDirectoryName(exePath), ref si, out var pi))
+                return false;
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+            return true;
         }
         finally
         {
+            if (env != IntPtr.Zero) DestroyEnvironmentBlock(env);
             CloseHandle(token);
         }
+    }
+
+    private static bool IsKioskUser(IntPtr token)
+    {
+        using var id = new WindowsIdentity(token);
+        using var key = Registry.Users.OpenSubKey(id.User + @"\Software\Microsoft\Windows NT\CurrentVersion\Winlogon");
+        return key?.GetValue("Shell") is string shell && shell.Contains("ClubShell", StringComparison.OrdinalIgnoreCase);
     }
 }

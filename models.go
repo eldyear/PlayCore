@@ -51,21 +51,21 @@ const (
 )
 
 type PC struct {
-	ID                 int64  `json:"id"`
-	Name               string `json:"name"`
-	Zone               string `json:"zone"`
-	TariffID           int64  `json:"tariff_id"`
-	Status             string `json:"status"`
-	CurrentSessionID   int64  `json:"current_session_id"`
-	IsOnline           bool   `json:"is_online"`
-	LastSeen           int64  `json:"last_seen"`
-	Notes              string `json:"notes"`
-	Compliance         string `json:"compliance"` // JSON-отчёт FACEIT-ready
-	RemainingSeconds   int64  `json:"remaining_seconds"` // вычисляется
-	SessionStartedAt   int64  `json:"session_started_at"`
-	ClientName         string `json:"client_name,omitempty"`
-	SessionPaused      bool   `json:"session_paused"` // сессия на паузе (для кнопки ▶)
-	SessionOpen        bool   `json:"session_open"`   // открытый тариф: отсчёт времени вверх
+	ID                 int64   `json:"id"`
+	Name               string  `json:"name"`
+	Zone               string  `json:"zone"`
+	TariffID           int64   `json:"tariff_id"`
+	Status             string  `json:"status"`
+	CurrentSessionID   int64   `json:"current_session_id"`
+	IsOnline           bool    `json:"is_online"`
+	LastSeen           int64   `json:"last_seen"`
+	Notes              string  `json:"notes"`
+	RemainingSeconds   int64   `json:"remaining_seconds"` // вычисляется
+	SessionStartedAt   int64   `json:"session_started_at"`
+	ClientName         string  `json:"client_name,omitempty"`
+	ElapsedSeconds     int64   `json:"elapsed_seconds"`      // сыграно без пауз
+	SessionPaused      bool    `json:"session_paused"`       // сессия на паузе (для кнопки ▶)
+	SessionOpen        bool    `json:"session_open"`         // открытый тариф: отсчёт времени вверх
 	LastSessionAmount  float64 `json:"last_session_amount"`  // итог последнего завершённого сеанса
 	LastSessionSeconds int64   `json:"last_session_seconds"` // его фактическое время
 	LastSessionEndedAt int64   `json:"last_session_ended_at"`
@@ -146,29 +146,32 @@ const (
 )
 
 type Session struct {
-	ID           int64   `json:"id"`
-	PCID         int64   `json:"pc_id"`
-	PCName       string  `json:"pc_name"`
-	ClientID     int64   `json:"client_id"`
-	ClientName   string  `json:"client_name"`
-	TariffID     int64   `json:"tariff_id"`
-	TariffName   string  `json:"tariff_name"`
-	UserID       int64   `json:"user_id"`
-	UserName     string  `json:"user_name"`
-	ShiftID      int64   `json:"shift_id"`
-	StartedAt    int64   `json:"started_at"`
-	EndsAt       int64   `json:"ends_at"`
-	PausedAt     int64   `json:"paused_at"`
-	Status       string  `json:"status"`
-	TotalSeconds int64   `json:"total_seconds"`
-	TotalAmount  float64 `json:"total_amount"`
-	EndedAt      int64   `json:"ended_at"`
-	Note         string  `json:"note"`
-	PausedTotal  int64   `json:"paused_total"`  // накопленное время пауз (сек)
-	FinalSeconds int64   `json:"final_seconds"` // фактическое активное время (сек)
-	FinalAmount  float64 `json:"final_amount"`  // итоговая сумма «по факту»
-	Open         bool    `json:"open"`          // открытый тариф: оплата по завершении
-	RemainingSeconds int64 `json:"remaining_seconds"` // вычисляется
+	ID               int64   `json:"id"`
+	PCID             int64   `json:"pc_id"`
+	PCName           string  `json:"pc_name"`
+	ClientID         int64   `json:"client_id"`
+	ClientName       string  `json:"client_name"`
+	TariffID         int64   `json:"tariff_id"`
+	TariffName       string  `json:"tariff_name"`
+	UserID           int64   `json:"user_id"`
+	UserName         string  `json:"user_name"`
+	ShiftID          int64   `json:"shift_id"`
+	StartedAt        int64   `json:"started_at"`
+	EndsAt           int64   `json:"ends_at"`
+	PausedAt         int64   `json:"paused_at"`
+	Status           string  `json:"status"`
+	TotalSeconds     int64   `json:"total_seconds"`
+	TotalAmount      float64 `json:"total_amount"`
+	EndedAt          int64   `json:"ended_at"`
+	Note             string  `json:"note"`
+	PausedTotal      int64   `json:"paused_total"`      // накопленное время пауз (сек)
+	FinalSeconds     int64   `json:"final_seconds"`     // фактическое активное время (сек)
+	FinalAmount      float64 `json:"final_amount"`      // итоговая сумма «по факту»
+	Open             bool    `json:"open"`              // открытый тариф: оплата по завершении
+	Rate             float64 `json:"rate"`              // цена минуты открытого сеанса (фиксируется при старте)
+	DueAmount        float64 `json:"due_amount"`        // не оплачено после завершения
+	BalanceLimited   bool    `json:"balance_limited"`   // время ограничено балансом клиента
+	RemainingSeconds int64   `json:"remaining_seconds"` // вычисляется
 }
 
 // --- Смены (касса) ---
@@ -188,36 +191,40 @@ type Shift struct {
 	ClosingBalance float64 `json:"closing_balance"`
 	TotalSales     float64 `json:"total_sales"`
 	Status         string  `json:"status"`
+	ExpectedCash   float64 `json:"expected_cash"` // сколько наличных должно быть в кассе
 }
 
 // --- Транзакции (журнал операций/кассы) ---
 
 const (
-	TxTopup         = "topup"         // пополнение времени (наличные/карта)
-	TxPackage       = "package"       // пакет
-	TxRefund        = "refund"        // возврат
+	TxTopup         = "topup"          // пополнение времени (наличные/карта)
+	TxPackage       = "package"        // пакет
+	TxRefund        = "refund"         // возврат
 	TxClientDeposit = "client_deposit" // пополнение баланса клиента
-	TxBalancePay    = "balance_pay"   // оплата временем с баланса клиента
-	TxOpening       = "opening"       // открытие смены
-	TxClosing       = "closing"       // закрытие смены
+	TxBalancePay    = "balance_pay"    // оплата временем с баланса клиента
+	TxPostpay       = "postpay"        // оплата открытого тарифа после сеанса
+	TxWriteoff      = "writeoff"       // списанный долг
+	TxBonus         = "bonus"          // бонусы, переведённые на баланс
+	TxOpening       = "opening"        // открытие смены
+	TxClosing       = "closing"        // закрытие смены
 )
 
 type Transaction struct {
-	ID        int64   `json:"id"`
-	Kind      string  `json:"kind"`
-	SessionID int64   `json:"session_id"`
-	ClientID  int64   `json:"client_id"`
-	ClientName string `json:"client_name,omitempty"`
-	UserID    int64   `json:"user_id"`
-	UserName  string  `json:"user_name,omitempty"`
-	ShiftID   int64   `json:"shift_id"`
-	PCID      int64   `json:"pc_id"`
-	PCName    string  `json:"pc_name,omitempty"`
-	Amount    float64 `json:"amount"`
-	Seconds   int64   `json:"seconds"`
-	Method    string  `json:"method"`
-	CreatedAt int64   `json:"created_at"`
-	Note      string  `json:"note"`
+	ID         int64   `json:"id"`
+	Kind       string  `json:"kind"`
+	SessionID  int64   `json:"session_id"`
+	ClientID   int64   `json:"client_id"`
+	ClientName string  `json:"client_name,omitempty"`
+	UserID     int64   `json:"user_id"`
+	UserName   string  `json:"user_name,omitempty"`
+	ShiftID    int64   `json:"shift_id"`
+	PCID       int64   `json:"pc_id"`
+	PCName     string  `json:"pc_name,omitempty"`
+	Amount     float64 `json:"amount"`
+	Seconds    int64   `json:"seconds"`
+	Method     string  `json:"method"`
+	CreatedAt  int64   `json:"created_at"`
+	Note       string  `json:"note"`
 }
 
 // --- Товары и продажи (склад) ---
@@ -248,17 +255,19 @@ type Sale struct {
 // --- Настройки приложения ---
 
 type Settings struct {
-	ClubName           string  `json:"club_name"`
-	Currency           string  `json:"currency"`
-	DefaultPricePerMin float64 `json:"default_price_per_minute"`
-	MaxMinutes         int64   `json:"max_minutes"`
-	BonusRate          float64 `json:"bonus_rate"`
-	RequireShift       bool    `json:"require_shift"`
-	TelegramEnabled    bool    `json:"telegram_enabled"`
-	TelegramBotToken   string  `json:"telegram_bot_token"`
-	TelegramChatID     string  `json:"telegram_chat_id"`
-	NotifyLowMinutes   int64   `json:"notify_low_minutes"`
+	ClubName           string           `json:"club_name"`
+	Currency           string           `json:"currency"`
+	DefaultPricePerMin float64          `json:"default_price_per_minute"`
+	MaxMinutes         int64            `json:"max_minutes"`
+	BonusRate          float64          `json:"bonus_rate"`
+	RequireShift       bool             `json:"require_shift"`
+	TelegramEnabled    bool             `json:"telegram_enabled"`
+	TelegramBotToken   string           `json:"telegram_bot_token"`
+	TelegramChatID     string           `json:"telegram_chat_id"`
+	NotifyLowMinutes   int64            `json:"notify_low_minutes"`
 	DurationPresets    []DurationPreset `json:"duration_presets"`
+	GridCols           int64            `json:"grid_cols"` // карта зала: колонок
+	Walls              []int64          `json:"walls"`     // карта зала: ячейки-стены
 }
 
 // DurationPreset — кнопка быстрого выбора времени в групповом запуске.
@@ -282,25 +291,25 @@ type PendingMessage struct {
 }
 
 type AgentStatus struct {
-	PCID             int64            `json:"pc_id"`
-	PCName           string           `json:"pc_name"`
-	Zone             string           `json:"zone"`
-	ClubName         string           `json:"club_name"`
-	Locked           bool             `json:"locked"`
-	Paused           bool             `json:"paused"`
-	RemainingSeconds int64            `json:"remaining_seconds"`
-	EndsAt           int64            `json:"ends_at"`
-	ClientName       string           `json:"client_name"`
-	ClientID         int64            `json:"client_id"`
-	ClientBalance    float64          `json:"client_balance"`
-	ClientBonus      int64            `json:"client_bonus_points"`
-	SessionStartedAt int64            `json:"session_started_at"`
-	SessionOpen      bool             `json:"session_open"`
-	ServerTime       int64            `json:"server_time"`
-	BackgroundVersion int64           `json:"background_version"`
-	Commands         []PendingCommand `json:"commands"`
-	Messages         []PendingMessage `json:"messages"`
-	Announcements    []Announcement   `json:"announcements"`
+	PCID              int64            `json:"pc_id"`
+	PCName            string           `json:"pc_name"`
+	Zone              string           `json:"zone"`
+	ClubName          string           `json:"club_name"`
+	Locked            bool             `json:"locked"`
+	Paused            bool             `json:"paused"`
+	RemainingSeconds  int64            `json:"remaining_seconds"`
+	EndsAt            int64            `json:"ends_at"`
+	ClientName        string           `json:"client_name"`
+	ClientID          int64            `json:"client_id"`
+	ClientBalance     float64          `json:"client_balance"`
+	ClientBonus       int64            `json:"client_bonus_points"`
+	SessionStartedAt  int64            `json:"session_started_at"`
+	SessionOpen       bool             `json:"session_open"`
+	ServerTime        int64            `json:"server_time"`
+	BackgroundVersion int64            `json:"background_version"`
+	Commands          []PendingCommand `json:"commands"`
+	Messages          []PendingMessage `json:"messages"`
+	Announcements     []Announcement   `json:"announcements"`
 }
 
 // --- Вызов администратора (с лаунчера) ---

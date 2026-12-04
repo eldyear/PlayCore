@@ -2,8 +2,8 @@ package main
 
 import "net/http"
 
-// agentExitAuthHandler — проверка пароля администратора для «выхода в Windows»
-// с клиентского ПК (агента). Проверяет пароль среди активных админов.
+// agentExitAuthHandler — пароль администратора для «выхода в Windows» с игрового ПК.
+// Подходит пароль любого активного сотрудника с ролью администратора и выше.
 func agentExitAuthHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Password string `json:"password"`
@@ -12,21 +12,36 @@ func agentExitAuthHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Укажите пароль")
 		return
 	}
-
-	rows, err := db.Query("SELECT password_hash FROM users WHERE role = ? AND active = 1", RoleAdmin)
+	if !knownAgent(r) {
+		writeErr(w, 401, "Неверный токен агента")
+		return
+	}
+	key := "exit|" + clientIP(r)
+	if loginLimiter.blocked(key) {
+		writeErr(w, 429, tooManyTries)
+		return
+	}
+	// сначала читаем хеши, потом проверяем: bcrypt медленный и не должен держать БД
+	rows, err := db.Query("SELECT password_hash FROM users WHERE role IN (?,?,?) AND active = 1", RoleAdmin, RoleOwner, RoleRoot)
 	if err != nil {
 		writeErr(w, 500, "Ошибка БД")
 		return
 	}
-	defer rows.Close()
-
+	var hashes []string
 	for rows.Next() {
-		var hash string
-		rows.Scan(&hash)
-		if checkPassword(hash, req.Password) {
+		var h string
+		if rows.Scan(&h) == nil {
+			hashes = append(hashes, h)
+		}
+	}
+	rows.Close()
+	for _, h := range hashes {
+		if checkPassword(h, req.Password) {
+			loginLimiter.reset(key)
 			writeJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}
 	}
+	loginLimiter.fail(key)
 	writeErr(w, 401, "Неверный пароль")
 }

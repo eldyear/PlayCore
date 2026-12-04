@@ -52,18 +52,9 @@ func rebind(driver, query string) string {
 	return b.String()
 }
 
-// insertID выполняет INSERT и возвращает автоинкрементный id.
+// insertID — короткая запись db.Insert.
 func insertID(query string, args ...any) (int64, error) {
-	if db.driver == "postgres" {
-		var id int64
-		err := db.DB.QueryRow(rebind("postgres", query+" RETURNING id"), args...).Scan(&id)
-		return id, err
-	}
-	res, err := db.Exec(query, args...)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
+	return db.Insert(query, args...)
 }
 
 func initDB() {
@@ -164,6 +155,12 @@ func initDB() {
 	ensureColumn("clients", "password_hash", "TEXT NOT NULL DEFAULT ''")
 	// Открытый тариф (оплата по завершении)
 	ensureColumn("sessions", "open", "INTEGER NOT NULL DEFAULT 0")
+
+	// Расчёты: зафиксированная ставка, долг после сеанса, лимит по балансу
+	ensureColumn("sessions", "rate", numType+" NOT NULL DEFAULT 0")
+	ensureColumn("sessions", "due_amount", numType+" NOT NULL DEFAULT 0")
+	ensureColumn("sessions", "balance_limited", "INTEGER NOT NULL DEFAULT 0")
+	ensureColumn("shifts", "expected_cash", numType+" NOT NULL DEFAULT 0")
 
 	// Таблица броней
 	if driver == "postgres" {
@@ -676,8 +673,9 @@ func seedAdmin(username, password string) {
 	if username == "" {
 		username = "admin"
 	}
-	if password == "" {
-		password = "admin"
+	if password == "" || password == "CHANGE_ME" {
+		password = randomToken()[:12]
+		log.Printf("🔑 ADMIN_PASS не задан. Временный пароль для %q: %s — смените его в разделе «Сотрудники»", username, password)
 	}
 	hash, err := hashPassword(password)
 	if err != nil {

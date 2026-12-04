@@ -44,6 +44,12 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	key := "login|" + clientIP(r) + "|" + req.Username
+	if loginLimiter.blocked(key) {
+		writeErr(w, 429, tooManyTries)
+		return
+	}
+
 	var user User
 	var hash string
 	var active int
@@ -52,6 +58,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		req.Username,
 	).Scan(&user.ID, &user.Username, &user.FullName, &user.Role, &active, &hash, &user.ClubID, &user.CreatedAt)
 	if err == sql.ErrNoRows {
+		loginLimiter.fail(key)
 		writeErr(w, 401, "Неверный логин или пароль")
 		return
 	}
@@ -59,15 +66,17 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "Ошибка БД")
 		return
 	}
+	if !checkPassword(hash, req.Password) {
+		loginLimiter.fail(key)
+		writeErr(w, 401, "Неверный логин или пароль")
+		return
+	}
 	user.Active = active == 1
 	if !user.Active {
 		writeErr(w, 403, "Пользователь заблокирован")
 		return
 	}
-	if !checkPassword(hash, req.Password) {
-		writeErr(w, 401, "Неверный логин или пароль")
-		return
-	}
+	loginLimiter.reset(key)
 
 	token := randomToken()
 	expires := nowUnix() + int64(sessionTTL.Seconds())
@@ -84,6 +93,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(sessionTTL.Seconds()),
 	})
@@ -124,7 +134,7 @@ func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		}
 		var userID int64
 		var expires int64
-		err = db.QueryRow("SELECT user_id, expires_at FROM auth_sessions WHERE token = ?", c.Value).Scan(&userID, &expires)
+		err = db.QueryRow("SELECT a.user_id, a.expires_at FROM auth_sessions a JOIN users u ON u.id = a.user_id AND u.active = 1 WHERE a.token = ?", c.Value).Scan(&userID, &expires)
 		if err == sql.ErrNoRows || nowUnix() > expires {
 			writeErr(w, 401, "Сессия истекла")
 			return

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
+	"log"
 	"net/http"
 	"net/url"
-	"strings"
+	"strconv"
 	"time"
 )
 
@@ -14,13 +16,11 @@ func notifyTelegram(text string) {
 		return
 	}
 	// Отправляем в фоне, чтобы не блокировать основной поток.
-	go func(token, chatID, msg string) {
-		client := http.Client{Timeout: 5 * time.Second}
-		form := url.Values{}
-		form.Set("chat_id", chatID)
-		form.Set("text", msg)
-		client.PostForm("https://api.telegram.org/bot"+token+"/sendMessage", form)
-	}(s.TelegramBotToken, s.TelegramChatID, text)
+	go func() {
+		if err := sendTelegram(s.TelegramBotToken, s.TelegramChatID, text); err != nil {
+			log.Printf("telegram: %v", err)
+		}
+	}()
 }
 
 // tickNotifications — оповещения о низком остатке времени.
@@ -46,8 +46,8 @@ func tickNotifications() {
 	}
 
 	type low struct {
-		id       int64
-		pcName   string
+		id        int64
+		pcName    string
 		remaining int64
 	}
 	var list []low
@@ -67,13 +67,29 @@ func tickNotifications() {
 	}
 }
 
-// testTelegramHandler — отправка тестового сообщения (проверка настроек).
+// telegramTestHandler отправляет тестовое сообщение и честно сообщает результат.
 func telegramTestHandler(w http.ResponseWriter, r *http.Request) {
-	notifyTelegram("✅ Game Club Control: тестовое уведомление подключено.")
+	s := getSettings()
+	if s.TelegramBotToken == "" || s.TelegramChatID == "" {
+		writeErr(w, 400, "Сначала сохраните токен бота и Chat ID")
+		return
+	}
+	if err := sendTelegram(s.TelegramBotToken, s.TelegramChatID, "✅ Vexel: тестовое уведомление подключено."); err != nil {
+		writeErr(w, 502, "Telegram не принял сообщение: "+err.Error())
+		return
+	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-// sanitizeTelegram экранирует нежелательные символы в разметке (не используется сейчас).
-func sanitizeTelegram(s string) string {
-	return strings.ReplaceAll(s, "\n", " ")
+func sendTelegram(token, chatID, msg string) error {
+	client := http.Client{Timeout: 5 * time.Second}
+	resp, err := client.PostForm("https://api.telegram.org/bot"+token+"/sendMessage", url.Values{"chat_id": {chatID}, "text": {msg}})
+	if err != nil {
+		return errors.New("нет связи с api.telegram.org") // текст ошибки содержит токен
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return errors.New("код " + strconv.Itoa(resp.StatusCode) + ", проверьте токен и Chat ID")
+	}
+	return nil
 }

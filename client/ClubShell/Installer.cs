@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Windows;
 using Microsoft.Win32;
 
@@ -15,31 +17,70 @@ namespace Club.Shell;
 public static class Installer
 {
     private const string ServiceName = "GCAgentWatchdog";
+    private const string WinlogonKey = @"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
+
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool WTSQuerySessionInformation(IntPtr server, int session, int infoClass, out IntPtr buffer, out int bytes);
+    [DllImport("wtsapi32.dll")] private static extern void WTSFreeMemory(IntPtr p);
+
+    private static bool RequireAdmin()
+    {
+        using var id = WindowsIdentity.GetCurrent();
+        if (new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator)) return true;
+        MessageBox.Show("Запустите эту команду от имени администратора.", "Vexel", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
+
+    /// <summary>
+    /// Реестр пользователя, который сейчас за ПК. При запуске «от администратора» под чужим
+    /// паролем HKEY_CURRENT_USER принадлежит администратору — киоск установился бы ему.
+    /// </summary>
+    private static RegistryKey KioskUser(out string name)
+    {
+        name = SessionInfo(7) + "\\" + SessionInfo(5); // домен, имя
+        try
+        {
+            var sid = new NTAccount(name).Translate(typeof(SecurityIdentifier)).Value;
+            var key = Registry.Users.OpenSubKey(sid, writable: true);
+            if (key != null) return key;
+        }
+        catch (Exception ex) { Log.Write("установка: " + ex.Message); }
+        name = Environment.UserName;
+        return Registry.CurrentUser;
+    }
+
+    private static string SessionInfo(int infoClass)
+    {
+        if (!WTSQuerySessionInformation(IntPtr.Zero, -1, infoClass, out var p, out _)) return "";
+        try { return Marshal.PtrToStringUni(p); }
+        finally { WTSFreeMemory(p); }
+    }
 
     public static void Install(string shellExe)
     {
+        if (!RequireAdmin()) return;
+        using var user = KioskUser(out var userName);
         var serviceExe = Path.Combine(AppContext.BaseDirectory, "ClubAgent.Service.exe");
         var messages = new List<string>();
 
         // 1) замена оболочки
         try
         {
-            Registry.SetValue(
-                @"HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Winlogon",
-                "Shell", $"\"{shellExe}\"");
-            messages.Add("[+] Оболочка заменена на агента");
+            using var winlogon = user.CreateSubKey(WinlogonKey);
+            winlogon.SetValue("Shell", $"\"{shellExe}\"");
+            messages.Add("[+] Оболочка заменена для пользователя " + userName);
         }
         catch (Exception ex) { messages.Add("[!] Ошибка замены оболочки: " + ex.Message); }
 
         // 2) отключить Диспетчер задач и прочее
         try
         {
-            using var sys = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\System");
+            using var sys = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\System");
             sys.SetValue("DisableTaskMgr", 1, RegistryValueKind.DWord);
             sys.SetValue("DisableLockWorkstation", 1, RegistryValueKind.DWord);
             sys.SetValue("DisableChangePassword", 1, RegistryValueKind.DWord);
 
-            using var explorer = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer");
+            using var explorer = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer");
             explorer.SetValue("NoLogoff", 1, RegistryValueKind.DWord);
 
             messages.Add("[+] Диспетчер задач отключён");
@@ -49,7 +90,11 @@ public static class Installer
         // 3) служба-сторож (нужны права администратора)
         try
         {
-            RunSc($"create {ServiceName} binPath= \"{serviceExe}\" start= auto");
+            RunSc("stop " + ServiceName, throwOnError: false);   // переустановка поверх старой
+            RunSc("delete " + ServiceName, throwOnError: false);
+            // кавычки внутри binPath обязательны для путей с пробелами
+            RunSc($"create {ServiceName} binPath= \"\\\"{serviceExe}\\\"\" start= auto");
+            RunSc($"failure {ServiceName} reset= 60 actions= restart/5000", throwOnError: false);
             messages.Add("[+] Служба-сторож установлена");
         }
         catch (Exception ex)
@@ -64,20 +109,21 @@ public static class Installer
 
     public static void Uninstall()
     {
+        if (!RequireAdmin()) return;
+        using var user = KioskUser(out _);
         var messages = new List<string>();
 
         try
         {
-            Registry.SetValue(
-                @"HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Winlogon",
-                "Shell", "explorer.exe");
+            using var winlogon = user.CreateSubKey(WinlogonKey);
+            winlogon.DeleteValue("Shell", throwOnMissingValue: false); // снова общая оболочка Windows
 
-            using var sys = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\System");
+            using var sys = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\System");
             sys.SetValue("DisableTaskMgr", 0, RegistryValueKind.DWord);
             sys.SetValue("DisableLockWorkstation", 0, RegistryValueKind.DWord);
             sys.SetValue("DisableChangePassword", 0, RegistryValueKind.DWord);
 
-            using var explorer = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer");
+            using var explorer = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer");
             explorer.SetValue("NoLogoff", 0, RegistryValueKind.DWord);
 
             messages.Add("[+] Оболочка и Диспетчер задач восстановлены");

@@ -61,6 +61,10 @@ func bookingCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Укажите ПК и корректное время")
 		return
 	}
+	if err := checkBooking(0, req.PCID, req.StartAt, req.EndAt); err != nil {
+		writeAPIErr(w, err)
+		return
+	}
 	if req.Kind == "" {
 		req.Kind = "blue"
 	}
@@ -104,6 +108,19 @@ func bookingUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Некорректный запрос")
 		return
 	}
+	if req.Status == "" {
+		req.Status = "active"
+	}
+	if req.PCID <= 0 || req.StartAt <= 0 || req.EndAt <= req.StartAt {
+		writeErr(w, 400, "Укажите ПК и корректное время")
+		return
+	}
+	if req.Status == "active" {
+		if err := checkBooking(id, req.PCID, req.StartAt, req.EndAt); err != nil {
+			writeAPIErr(w, err)
+			return
+		}
+	}
 	db.Exec("UPDATE bookings SET pc_id=?, client=?, phone=?, start_at=?, end_at=?, kind=?, status=? WHERE id=?",
 		req.PCID, req.Client, req.Phone, req.StartAt, req.EndAt, req.Kind, req.Status, id)
 	writeJSON(w, 200, map[string]bool{"ok": true})
@@ -119,4 +136,14 @@ func bookingDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	db.Exec("DELETE FROM bookings WHERE id = ?", id)
 	logAction(r, "booking_delete", "Бронь #"+itoa(id)+" удалена")
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// checkBooking — на одном ПК брони не должны пересекаться.
+func checkBooking(id, pcID, start, end int64) error {
+	var client string
+	err := db.QueryRow("SELECT client FROM bookings WHERE pc_id = ? AND id <> ? AND status = 'active' AND start_at < ? AND end_at > ? LIMIT 1", pcID, id, end, start).Scan(&client)
+	if err == nil {
+		return fail(409, "Это время уже занято бронью: "+client)
+	}
+	return nil
 }

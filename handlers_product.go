@@ -37,8 +37,8 @@ func productCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Некорректный запрос")
 		return
 	}
-	if req.Name == "" {
-		writeErr(w, 400, "Укажите название товара")
+	if req.Name == "" || req.Price < 0 || req.Stock < 0 {
+		writeErr(w, 400, "Укажите название, цену и остаток не меньше нуля")
 		return
 	}
 	active := true
@@ -66,6 +66,10 @@ func productUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	var req Product
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
+		return
+	}
+	if req.Name == "" || req.Price < 0 {
+		writeErr(w, 400, "Укажите название и цену не меньше нуля")
 		return
 	}
 	db.Exec(
@@ -109,31 +113,47 @@ func productSellHandler(w http.ResponseWriter, r *http.Request) {
 	if req.Method == "" {
 		req.Method = "cash"
 	}
-	if !ensureOpenShift(w, req.Method) {
+	if !validCashMethod(req.Method) {
+		writeErr(w, 400, "Товар продаётся за наличные или по карте")
 		return
 	}
-
+	userID := currentUserID(r)
 	var p Product
-	var active int
-	err := db.QueryRow("SELECT id, name, price, stock, active FROM products WHERE id = ?", id).
-		Scan(&p.ID, &p.Name, &p.Price, &p.Stock, &active)
+	var amount float64
+	err := withTx(func(q Q) (err error) {
+		if err = requireShift(q, loadSettings(q), req.Method); err != nil {
+			return err
+		}
+		p, amount, err = sellProduct(q, id, req.Qty, userID, req.Method)
+		return err
+	})
 	if err != nil {
-		writeErr(w, 404, "Товар не найден")
+		writeAPIErr(w, err)
 		return
 	}
-	if p.Stock < req.Qty {
-		writeErr(w, 400, "Недостаточно на складе (осталось "+itoa(p.Stock)+")")
-		return
-	}
-
-	amount := round2(p.Price * float64(req.Qty))
-	db.Exec("UPDATE products SET stock = stock - ? WHERE id = ?", req.Qty, id)
-	insertID(
-		"INSERT INTO sales (product_id, product_name, qty, unit_price, amount, user_id, shift_id, method, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-		id, p.Name, req.Qty, p.Price, amount, currentUserID(r), currentShiftID(), req.Method, nowUnix(),
-	)
 	logAction(r, "product_sell", "Продажа «"+p.Name+"» ×"+itoa(req.Qty)+" = "+moneyStr(amount))
 	writeJSON(w, 200, map[string]interface{}{"amount": amount, "product": p.Name, "qty": req.Qty})
+}
+
+// sellProduct списывает товар со склада и пишет продажу в текущую смену.
+func sellProduct(q Q, id, qty, userID int64, method string) (Product, float64, error) {
+	var p Product
+	var active int
+	if err := q.QueryRow("SELECT id, name, price, stock, active FROM products WHERE id = ?", id).
+		Scan(&p.ID, &p.Name, &p.Price, &p.Stock, &active); err != nil || active == 0 {
+		return p, 0, fail(404, "Товар не найден или снят с продажи")
+	}
+	if p.Stock < qty {
+		return p, 0, fail(400, "Недостаточно на складе (осталось "+itoa(p.Stock)+")")
+	}
+	amount := round2(p.Price * float64(qty))
+	if err := run(q, "UPDATE products SET stock = stock - ? WHERE id = ?", qty, id); err != nil {
+		return p, 0, err
+	}
+	_, err := q.Insert(
+		"INSERT INTO sales (product_id, product_name, qty, unit_price, amount, user_id, shift_id, method, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+		id, p.Name, qty, p.Price, amount, userID, currentShift(q), method, nowUnix())
+	return p, amount, err
 }
 
 // --- Приход товара на склад ---
@@ -159,22 +179,10 @@ func productRestockHandler(w http.ResponseWriter, r *http.Request) {
 // --- Список продаж ---
 
 func salesListHandler(w http.ResponseWriter, r *http.Request) {
-	rows, err := db.Query(`
-		SELECT s.id, s.product_id, s.product_name, s.qty, s.unit_price, s.amount,
-		       s.user_id, COALESCE(u.username,''), s.shift_id, s.method, s.created_at
-		FROM sales s LEFT JOIN users u ON u.id = s.user_id
-		ORDER BY s.id DESC LIMIT 500`)
+	list, err := querySales(reportFilter{salesWhere: "1=1"}, 500)
 	if err != nil {
-		writeErr(w, 500, "Ошибка БД")
+		writeAPIErr(w, err)
 		return
-	}
-	defer rows.Close()
-	list := []Sale{}
-	for rows.Next() {
-		var s Sale
-		rows.Scan(&s.ID, &s.ProductID, &s.ProductName, &s.Qty, &s.UnitPrice, &s.Amount,
-			&s.UserID, &s.UserName, &s.ShiftID, &s.Method, &s.CreatedAt)
-		list = append(list, s)
 	}
 	writeJSON(w, 200, map[string]interface{}{"sales": list})
 }

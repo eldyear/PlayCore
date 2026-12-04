@@ -7,6 +7,9 @@ services:
     container_name: game-club
     restart: unless-stopped
     env_file: .env
+    environment:
+      PORT: "8080" # внутри контейнера порт всегда 8080, снаружи — PORT из .env
+      TZ: ${TZ:-Asia/Bishkek}
     ports:
       - "${PORT:-8080}:8080"
     volumes:

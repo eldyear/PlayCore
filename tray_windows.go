@@ -44,15 +44,15 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	shell32  = syscall.NewLazyDLL("shell32.dll")
 
-	procRegisterClassEx = user32.NewProc("RegisterClassExW")
-	procCreateWindowEx  = user32.NewProc("CreateWindowExW")
-	procDefWindowProc   = user32.NewProc("DefWindowProcW")
-	procGetMessage      = user32.NewProc("GetMessageW")
+	procRegisterClassEx  = user32.NewProc("RegisterClassExW")
+	procCreateWindowEx   = user32.NewProc("CreateWindowExW")
+	procDefWindowProc    = user32.NewProc("DefWindowProcW")
+	procGetMessage       = user32.NewProc("GetMessageW")
 	procTranslateMessage = user32.NewProc("TranslateMessage")
-	procDispatchMessage = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage = user32.NewProc("PostQuitMessage")
-	procDestroyWindow   = user32.NewProc("DestroyWindow")
-	procGetModuleHandle = kernel32.NewProc("GetModuleHandleW")
+	procDispatchMessage  = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage  = user32.NewProc("PostQuitMessage")
+	procDestroyWindow    = user32.NewProc("DestroyWindow")
+	procGetModuleHandle  = kernel32.NewProc("GetModuleHandleW")
 
 	procShellNotifyIcon = shell32.NewProc("Shell_NotifyIconW")
 	procExtractIconEx   = shell32.NewProc("ExtractIconExW")
@@ -250,7 +250,9 @@ func toggleServer() {
 	if trayCtrl.IsRunning() {
 		trayCtrl.Stop()
 	} else {
-		trayCtrl.Start("0.0.0.0:"+getPort(), buildMux(), "", "")
+		if err := trayCtrl.Start("0.0.0.0:"+getPort(), buildHandler(), os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")); err != nil {
+			log.Printf("ошибка запуска сервера: %v", err)
+		}
 	}
 }
 

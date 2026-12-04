@@ -35,12 +35,12 @@ func tariffCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Некорректный запрос")
 		return
 	}
-	if req.Name == "" {
-		writeErr(w, 400, "Укажите название тарифа")
-		return
-	}
 	if req.Kind == "" {
 		req.Kind = TariffHourly
+	}
+	if err := checkTariff(Tariff{Name: req.Name, Kind: req.Kind, PricePerMinute: req.PricePerMinute, PricePerHour: req.PricePerHour, DurationMinutes: req.DurationMinutes, PackagePrice: req.PackagePrice}); err != nil {
+		writeAPIErr(w, err)
+		return
 	}
 	active := true
 	if req.Active != nil {
@@ -69,6 +69,10 @@ func tariffUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Некорректный запрос")
 		return
 	}
+	if err := checkTariff(req); err != nil {
+		writeAPIErr(w, err)
+		return
+	}
 	db.Exec(
 		"UPDATE tariffs SET name=?, kind=?, price_per_minute=?, price_per_hour=?, duration_minutes=?, package_price=?, description=?, active=? WHERE id=?",
 		req.Name, req.Kind, req.PricePerMinute, req.PricePerHour, req.DurationMinutes, req.PackagePrice, req.Description, boolToInt(req.Active), id,
@@ -86,4 +90,22 @@ func tariffDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	db.Exec("DELETE FROM tariffs WHERE id = ?", id)
 	logAction(r, "tariff_delete", "Тариф #"+itoa(id)+" удалён")
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func checkTariff(t Tariff) error {
+	switch {
+	case t.Name == "":
+		return fail(400, "Укажите название тарифа")
+	case t.Kind == TariffPackage:
+		if t.DurationMinutes <= 0 || t.DurationMinutes*60 > maxSessionSeconds || t.PackagePrice < 0 {
+			return fail(400, "У пакета должны быть длительность (до 7 суток) и цена")
+		}
+	case t.Kind == TariffHourly, t.Kind == TariffNight, t.Kind == TariffOpen:
+		if t.PricePerHour <= 0 && t.PricePerMinute <= 0 {
+			return fail(400, "Укажите цену за час больше нуля")
+		}
+	default:
+		return fail(400, "Неизвестный тип тарифа")
+	}
+	return nil
 }

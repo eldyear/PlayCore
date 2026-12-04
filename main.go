@@ -1,11 +1,12 @@
 package main
 
 import (
-	_ "embed"
-	"fmt"
+	"embed"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -14,8 +15,14 @@ import (
 //go:embed templates/index.html
 var indexHTML []byte
 
+//go:embed web/app.css web/*.woff2
+var webFiles embed.FS
+
 //go:embed Vexel-1.svg
 var logo []byte
+
+//go:embed Vexel-2.svg
+var wordmark []byte
 
 //go:embed Vexel-4.svg
 var favicon []byte
@@ -30,35 +37,46 @@ func main() {
 	seedTariffs()
 	seedSettings()
 	seedClub()
+	fixOpenRates()
 
-	// Фоновые задачи
-	go func() {
-		offlineTick := 0
-		for {
-			time.Sleep(1 * time.Second)
-			tickSessions()
-			offlineTick++
-			if offlineTick%15 == 0 {
-				tickPCOffline()
-			}
-			if offlineTick%10 == 0 {
-				tickNotifications()
-			}
-		}
-	}()
+	go every(time.Second, "сеансы", tickSessions)
+	go every(10*time.Second, "уведомления", tickNotifications)
+	go every(15*time.Second, "связь с ПК", tickPCOffline)
+	go every(time.Hour, "обслуживание", tickMaintenance)
 
 	port := getPort()
-	addr := "0.0.0.0:" + port
-	cert := os.Getenv("TLS_CERT")
-	key := os.Getenv("TLS_KEY")
-
+	cert, key := os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")
 	controller := &ServerController{}
-	if err := controller.Start(addr, buildMux(), cert, key); err != nil {
-		fmt.Printf("Ошибка запуска сервера: %v\n", err)
+	if err := controller.Start("0.0.0.0:"+port, buildHandler(), cert, key); err != nil {
+		log.Printf("Ошибка запуска сервера: %v", err)
+		if runtime.GOOS != "windows" {
+			os.Exit(1) // Docker/systemd перезапустит; на Windows ошибку видно в трее
+		}
 	}
 
-	runTray(controller, "http://localhost:"+port)
+	scheme := "http"
+	if cert != "" && key != "" {
+		scheme = "https"
+	}
+	runTray(controller, scheme+"://localhost:"+port)
 }
+
+// every выполняет задачу по кругу; сбой одной итерации не роняет сервер.
+func every(d time.Duration, name string, fn func()) {
+	for {
+		func() {
+			defer func() {
+				if e := recover(); e != nil {
+					log.Printf("сбой задачи «%s»: %v", name, e)
+				}
+			}()
+			fn()
+		}()
+		time.Sleep(d)
+	}
+}
+
+func buildHandler() http.Handler { return limitBody(buildMux()) }
 
 func loadEnv() {
 	// .env рядом с exe (Windows) и в рабочем каталоге (Docker)
@@ -113,7 +131,7 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/pcs/command-all", authMiddleware(pcCommandAllHandler))
 	mux.HandleFunc("POST /api/pcs/{id}/message", authMiddleware(pcMessageHandler))
 	mux.HandleFunc("POST /api/pcs/message-all", authMiddleware(pcMessageAllHandler))
-	mux.HandleFunc("PUT /api/pcs/{id}/layout", authMiddleware(pcLayoutHandler))
+	mux.HandleFunc("PUT /api/pcs/{id}/layout", adminMiddleware(pcLayoutHandler))
 	mux.HandleFunc("POST /api/pcs/{id}/maintenance", adminMiddleware(pcMaintenanceHandler))
 	mux.HandleFunc("POST /api/pcs/{id}/wake", authMiddleware(pcWakeHandler))
 	mux.HandleFunc("POST /api/agent/command-ack", agentCommandAckHandler)
@@ -155,6 +173,9 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/sessions/{id}/pause", authMiddleware(sessionPauseHandler))
 	mux.HandleFunc("POST /api/sessions/{id}/resume", authMiddleware(sessionResumeHandler))
 	mux.HandleFunc("POST /api/sessions/{id}/stop", authMiddleware(sessionStopHandler))
+	mux.HandleFunc("POST /api/sessions/{id}/pay", authMiddleware(sessionPayHandler))
+	mux.HandleFunc("POST /api/sessions/quote", authMiddleware(sessionQuoteHandler))
+	mux.HandleFunc("GET /api/sessions/unpaid", authMiddleware(sessionsUnpaidHandler))
 	mux.HandleFunc("GET /api/sessions/active", authMiddleware(sessionsActiveHandler))
 	mux.HandleFunc("GET /api/sessions/history", authMiddleware(sessionsHistoryHandler))
 
@@ -181,7 +202,10 @@ func buildMux() *http.ServeMux {
 	// Отчёты
 	mux.HandleFunc("GET /api/reports/transactions", authMiddleware(reportTransactionsHandler))
 
+	mux.HandleFunc("GET /api/reports/export.csv", adminMiddleware(reportCSVHandler))
+
 	// Настройки
+	mux.HandleFunc("PUT /api/map", adminMiddleware(mapSettingsHandler))
 	mux.HandleFunc("GET /api/settings", authMiddleware(settingsGetHandler))
 	mux.HandleFunc("PUT /api/settings", ownerMiddleware(settingsPutHandler))
 
@@ -225,10 +249,21 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/users/{id}", adminMiddleware(userDeleteHandler))
 
 	// --- Фронтенд ---
+	for _, name := range []string{"app.css", "commissioner.woff2", "tektur.woff2"} {
+		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "max-age=3600")
+			http.ServeFileFS(w, r, webFiles, "web/"+name)
+		})
+	}
 	mux.HandleFunc("GET /logo.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Cache-Control", "max-age=86400")
 		w.Write(logo)
+	})
+	mux.HandleFunc("GET /wordmark.svg", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "max-age=86400")
+		w.Write(wordmark)
 	})
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")

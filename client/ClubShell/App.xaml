@@ -3,187 +3,170 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <!-- Тема: киберпанк (неоновый циан, тёмный фон) -->
-        <SolidColorBrush x:Key="BgDark" Color="#07090E"/>
-        <SolidColorBrush x:Key="PanelBg" Color="#0D1117"/>
-        <SolidColorBrush x:Key="GlassBg" Color="#990D1117"/>
-        <SolidColorBrush x:Key="BorderColor" Color="#1E2A3A"/>
-        <SolidColorBrush x:Key="Cyan" Color="#00F2FF"/>
-        <SolidColorBrush x:Key="CyanDim" Color="#22D3EE"/>
-        <SolidColorBrush x:Key="TextMain" Color="#F0F6FC"/>
-        <SolidColorBrush x:Key="TextDim" Color="#6E7681"/>
-        <SolidColorBrush x:Key="Blood" Color="#FF4B5C"/>
+        <!-- Те же цвета и шрифты, что в панели администратора (web/input.css) -->
+        <SolidColorBrush x:Key="Floor" Color="#0D2D2C"/>
+        <SolidColorBrush x:Key="Bar" Color="#071F1E"/>
+        <SolidColorBrush x:Key="Raised" Color="#1A4543"/>
+        <SolidColorBrush x:Key="Light" Color="#E9F1EB"/>
+        <SolidColorBrush x:Key="LightDim" Color="#AAC5BE"/>
+        <SolidColorBrush x:Key="Plate" Color="#F4F7F2"/>
+        <SolidColorBrush x:Key="Well" Color="#E3EAE4"/>
+        <SolidColorBrush x:Key="Line" Color="#B0C0B7"/>
+        <SolidColorBrush x:Key="Ink" Color="#0A2C2B"/>
+        <SolidColorBrush x:Key="InkDim" Color="#405C58"/>
+        <SolidColorBrush x:Key="Play" Color="#40C9BE"/>
+        <SolidColorBrush x:Key="Warn" Color="#FF7030"/>
+        <SolidColorBrush x:Key="Bad" Color="#B61E18"/>
+        <SolidColorBrush x:Key="Shade" Color="#D9071F1E"/>
 
-        <!-- Диагональный блик для плиток (как в Steam) -->
-        <LinearGradientBrush x:Key="GlareBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#00FFFFFF" Offset="0"/>
-            <GradientStop Color="#2EFFFFFF" Offset="0.38"/>
-            <GradientStop Color="#00FFFFFF" Offset="0.62"/>
-        </LinearGradientBrush>
-
-        <!-- Логотип Vexel (широкий вордмарк из vexel.png) -->
+        <FontFamily x:Key="TextFont">pack://application:,,,/Assets/#Commissioner</FontFamily>
+        <FontFamily x:Key="NumFont">pack://application:,,,/Assets/#Tektur</FontFamily>
         <ImageBrush x:Key="LogoBrush" ImageSource="Assets/vexel.png" Stretch="Uniform"/>
 
-        <!-- Стиль плитки игры (карточка с обложкой) -->
-        <Style x:Key="GameTile" TargetType="Button">
-            <Setter Property="Width" Value="160"/>
-            <Setter Property="Height" Value="240"/>
-            <Setter Property="Margin" Value="10"/>
-            <Setter Property="Background" Value="{StaticResource PanelBg}"/>
-            <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="0" ClipToBounds="True" BorderThickness="1" BorderBrush="{StaticResource BorderColor}">
-                            <Grid>
-                                <Image Source="{Binding Cover}" Stretch="UniformToFill"/>
-                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8">
-                                    <StackPanel.Style>
-                                        <Style TargetType="StackPanel">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Cover}" Value="{x:Null}">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </StackPanel.Style>
-                                    <Image Source="{Binding Icon}" Width="56" Height="56" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                    <TextBlock Text="{Binding Name}" FontSize="14" Foreground="{StaticResource TextMain}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                                </StackPanel>
-                                <Border x:Name="nameBar" VerticalAlignment="Bottom" Background="#D90A0E14" Padding="10,6">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Opacity" Value="0"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Cover}" Value="{x:Null}">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBlock Text="{Binding Name}" FontSize="14" Foreground="{StaticResource TextMain}" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                </Border>
-                                <Border x:Name="glare" IsHitTestVisible="False" Opacity="0" Background="{StaticResource GlareBrush}"/>
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="RenderTransform">
-                                    <Setter.Value>
-                                        <TranslateTransform Y="-6"/>
-                                    </Setter.Value>
-                                </Setter>
-                                <Setter TargetName="bd" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="6" Opacity="0.5"/>
-                                    </Setter.Value>
-                                </Setter>
-                                <Setter TargetName="glare" Property="Opacity" Value="1"/>
-                                <Setter TargetName="nameBar" Property="Opacity" Value="1"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.8"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <!-- Стиль пункта меню (еда/напитки) -->
-        <Style x:Key="ProductTile" TargetType="Button">
-            <Setter Property="Margin" Value="0,4"/>
-            <Setter Property="Padding" Value="14,11"/>
-            <Setter Property="Background" Value="{StaticResource PanelBg}"/>
-            <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderColor}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-                            <Grid Margin="{TemplateBinding Padding}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="15" Foreground="{StaticResource TextMain}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Column="1" Text="{Binding PriceLabel}" FontSize="14" Foreground="{StaticResource Cyan}" FontWeight="Bold" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#14202E"/>
-                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource Cyan}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Кнопка в неоновом стиле: подсветка рамки + свечение при наведении, текст всегда читаем -->
-        <Style x:Key="GlassButton" TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource GlassBg}"/>
-            <Setter Property="Foreground" Value="{StaticResource TextMain}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderColor}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource Cyan}"/>
-                                <Setter TargetName="bd" Property="Background" Value="#33132234"/>
-                                <Setter TargetName="bd" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#00F2FF" BlurRadius="14" ShadowDepth="0" Opacity="0.5"/>
-                                    </Setter.Value>
-                                </Setter>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.7"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Основная кнопка (заливка цианом): при наведении — лёгкое свечение, текст всегда тёмный и читаемый -->
-        <Style x:Key="PrimaryButton" TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource Cyan}"/>
-            <Setter Property="Foreground" Value="#001014"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
+        <!-- Кнопка: плоская плашка. Наведение и фокус — рамка, как у выбранного ПК на карте -->
+        <Style x:Key="PlainButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource Raised}"/>
+            <Setter Property="Foreground" Value="{StaticResource Light}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Light}"/>
+            <Setter Property="FontSize" Value="16"/>
             <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Height" Value="46"/>
+            <Setter Property="Padding" Value="16,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
+                        <Grid Background="{TemplateBinding Background}">
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                            <Border x:Name="ring" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2" Opacity="0"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ring" Property="Opacity" Value="0.6"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="Opacity" Value="1"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="ring" Property="Opacity" Value="1"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- На светлой плашке -->
+        <Style x:Key="MainButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+            <Setter Property="Background" Value="{StaticResource Ink}"/>
+            <Setter Property="Foreground" Value="{StaticResource Plate}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Play}"/>
+        </Style>
+        <Style x:Key="SoftButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+            <Setter Property="Background" Value="{StaticResource Well}"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Ink}"/>
+        </Style>
+
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{StaticResource InkDim}"/>
+            <Setter Property="Margin" Value="0,14,0,5"/>
+        </Style>
+        <ControlTemplate x:Key="FieldTemplate" TargetType="Control">
+            <Border x:Name="bd" Background="{StaticResource Well}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,2">
+                <ScrollViewer x:Name="PART_ContentHost" Margin="10,0" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource Ink}"/></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style TargetType="TextBox">
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
+            <Setter Property="Template" Value="{StaticResource FieldTemplate}"/>
+        </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="PasswordChar" Value="•"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
+            <Setter Property="Template" Value="{StaticResource FieldTemplate}"/>
+        </Style>
+
+        <!-- Плитка игры: обложка без рамок; без обложки — иконка и название на плашке -->
+        <Style x:Key="GameTile" TargetType="Button">
+            <Setter Property="Width" Value="186"/>
+            <Setter Property="Height" Value="279"/>
+            <Setter Property="Margin" Value="0,0,4,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="{StaticResource Raised}" ClipToBounds="True">
+                            <Image Source="{Binding Icon}" Width="64" Height="64" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Light}" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="16"/>
+                            <Image Source="{Binding Cover}" Stretch="UniformToFill"/>
+                            <Border x:Name="nameBar" VerticalAlignment="Bottom" Background="{StaticResource Plate}" Padding="14,10" Visibility="Collapsed">
+                                <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis"/>
+                            </Border>
+                            <Border x:Name="ring" BorderBrush="{StaticResource Plate}" BorderThickness="4" Visibility="Collapsed"/>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#33E6FF"/>
-                                <Setter TargetName="bd" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#00F2FF" BlurRadius="16" ShadowDepth="0" Opacity="0.6"/>
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter TargetName="ring" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="nameBar" Property="Visibility" Value="Visible"/>
                             </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Opacity" Value="0.75"/>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ring" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="nameBar" Property="Visibility" Value="Visible"/>
                             </Trigger>
+                            <DataTrigger Binding="{Binding Cover}" Value="{x:Null}"><Setter TargetName="nameBar" Property="Visibility" Value="Collapsed"/></DataTrigger>
                         </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Строка магазина -->
+        <Style x:Key="ProductTile" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="Transparent" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="10,0" Height="54">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding PriceLabel}" FontFamily="{StaticResource NumFont}" FontSize="19" Foreground="{StaticResource Ink}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                <TextBlock Text="{Binding Name}" FontSize="17" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{StaticResource Well}"/></Trigger>
+                            <DataTrigger Binding="{Binding Armed, FallbackValue=False}" Value="True"><Setter TargetName="bd" Property="Background" Value="{StaticResource Play}"/></DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="Slider">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="30" Background="Transparent">
+                            <Rectangle Height="4" Fill="{StaticResource Raised}"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                        <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"><Rectangle Height="4" Fill="{StaticResource Play}"/></Grid></ControlTemplate></RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="12" Height="20">
+                                        <Thumb.Template><ControlTemplate TargetType="Thumb"><Rectangle Fill="{StaticResource Light}"/></ControlTemplate></Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

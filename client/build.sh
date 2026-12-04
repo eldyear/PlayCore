@@ -4,10 +4,15 @@
 set -e
 cd "$(dirname "$0")"
 
-docker run --rm -v "$PWD":/app -w /app mcr.microsoft.com/dotnet/sdk:8.0 sh -c '
-  dotnet publish ClubShell/ClubShell.csproj -c Release -r win-x64 --self-contained true -o /app/out &&
-  dotnet publish ClubAgent.Service/ClubAgent.Service.csproj -c Release -r win-x64 --self-contained true -o /app/out
-'
+publish='dotnet publish ClubShell/ClubShell.csproj -c Release -r win-x64 --self-contained true -o out &&
+  dotnet publish ClubAgent.Service/ClubAgent.Service.csproj -c Release -r win-x64 --self-contained true -o out'
+
+# есть .NET SDK 8 — собираем им, иначе через Docker
+if dotnet --list-sdks 2>/dev/null | grep -q '^8\.'; then
+  sh -c "$publish"
+else
+  docker run --rm -v "$PWD":/app -w /app mcr.microsoft.com/dotnet/sdk:8.0 sh -c "$publish"
+fi
 
 echo ""
 echo "Готово: client/out/ ($(du -sh out | cut -f1))"

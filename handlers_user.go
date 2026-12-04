@@ -108,6 +108,10 @@ func userUpdateHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if id == me.ID && req.Active != nil && !*req.Active {
+		writeErr(w, 400, "Нельзя заблокировать самого себя")
+		return
+	}
 	if req.FullName != nil {
 		db.Exec("UPDATE users SET full_name = ? WHERE id = ?", *req.FullName, id)
 	}
@@ -120,6 +124,14 @@ func userUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if req.Password != nil && *req.Password != "" {
 		hash, _ := hashPassword(*req.Password)
 		db.Exec("UPDATE users SET password_hash = ? WHERE id = ?", hash, id)
+	}
+	// после блокировки или смены пароля старые входы недействительны
+	if (req.Active != nil && !*req.Active) || (req.Password != nil && *req.Password != "") {
+		cur := ""
+		if c, err := r.Cookie(cookieName); err == nil {
+			cur = c.Value
+		}
+		db.Exec("DELETE FROM auth_sessions WHERE user_id = ? AND token <> ?", id, cur)
 	}
 	logAction(r, "user_update", "Обновлён пользователь #"+itoa(id))
 	writeJSON(w, 200, map[string]bool{"ok": true})

@@ -33,6 +33,8 @@ public class AgentConfig
         {
             var json = File.ReadAllText(path);
             var cfg = JsonSerializer.Deserialize<AgentConfig>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            // пароль из образца — не пароль
+            if (cfg != null && (cfg.LocalAdminPassword ?? "").StartsWith("CHANGE_ME")) cfg.LocalAdminPassword = "";
             return cfg ?? new AgentConfig();
         }
         catch

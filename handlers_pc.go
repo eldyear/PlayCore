@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -12,10 +14,10 @@ import (
 
 func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 	rows, err := db.Query(`
-		SELECT p.id, p.name, p.zone, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes, p.compliance,
+		SELECT p.id, p.name, p.zone, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes,
 			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.disks, p.shell_ok,
 			COALESCE(s.id,0), COALESCE(s.ends_at,0), COALESCE(s.started_at,0), COALESCE(s.client_id,0), COALESCE(c.name,''),
-			COALESCE(s.status,''), COALESCE(s.paused_at,0), COALESCE(s.open,0)
+			COALESCE(s.status,''), COALESCE(s.paused_at,0), COALESCE(s.open,0), COALESCE(s.paused_total,0)
 		FROM pcs p
 		LEFT JOIN sessions s ON s.id = p.current_session_id AND s.status IN ('active','paused')
 		LEFT JOIN clients c ON c.id = s.client_id
@@ -30,26 +32,31 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 	list := []PC{}
 	for rows.Next() {
 		var p PC
-		var sessID, endsAt, startedAt, clientID, pausedAt int64
+		var sessID, endsAt, startedAt, clientID, pausedAt, pausedTotal int64
 		var clientName, sessStatus string
 		var isOnline, maintenance, shellOk, sessionOpen int
 		var disksJSON string
-		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes, &p.Compliance,
+		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes,
 			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &disksJSON, &shellOk,
-			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt, &sessionOpen)
+			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt, &sessionOpen, &pausedTotal)
 		p.IsOnline = isOnline == 1
 		p.Maintenance = maintenance == 1
 		p.ShellOk = shellOk == 1
 		p.SessionOpen = sessionOpen == 1
 		p.Disks = parseDisks(disksJSON)
 
-		if p.Maintenance {
+		if p.Maintenance && sessID == 0 {
 			p.Status = PCStatusMaintenance
 			p.CurrentSessionID = 0
 		} else if sessID > 0 {
 			p.CurrentSessionID = sessID
 			p.Status = PCStatusBusy
 			p.SessionStartedAt = startedAt
+			end := now
+			if sessStatus == SessionPaused {
+				end = pausedAt
+			}
+			p.ElapsedSeconds = max(0, end-startedAt-pausedTotal)
 			p.ClientName = clientName
 			p.SessionPaused = sessStatus == SessionPaused
 			var rem int64
@@ -345,15 +352,15 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 	p.IsOnline = isOnline == 1
 
 	status := AgentStatus{
-		PCID:             p.ID,
-		PCName:           p.Name,
-		Zone:             p.Zone,
-		ClubName:         getSettings().ClubName,
-		Locked:           true,
-		ServerTime:       nowUnix(),
+		PCID:              p.ID,
+		PCName:            p.Name,
+		Zone:              p.Zone,
+		ClubName:          getSettings().ClubName,
+		Locked:            true,
+		ServerTime:        nowUnix(),
 		BackgroundVersion: getSettingInt64("background_version", 0),
-		Commands:         []PendingCommand{},
-		Messages:         []PendingMessage{},
+		Commands:          []PendingCommand{},
+		Messages:          []PendingMessage{},
 	}
 
 	if p.CurrentSessionID > 0 {
@@ -363,7 +370,7 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 		var clientBonus int64
 		var open int
 		err := db.QueryRow(`
-			SELECT s.ends_at, s.started_at, s.paused_at, s.status, s.client_id, COALESCE(c.name,''), COALESCE(c.balance,0), COALESCE(c.bonus_points,0), COALESCE(s.open,0)
+			SELECT s.ends_at, s.started_at + COALESCE(s.paused_total,0), s.paused_at, s.status, s.client_id, COALESCE(c.name,''), COALESCE(c.balance,0), COALESCE(c.bonus_points,0), COALESCE(s.open,0)
 			FROM sessions s LEFT JOIN clients c ON c.id = s.client_id
 			WHERE s.id = ?`, p.CurrentSessionID).
 			Scan(&endsAt, &startedAt, &pausedAt, &sessStatus, &clientID, &clientName, &clientBalance, &clientBonus, &open)
@@ -381,10 +388,9 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 					status.Locked = false
 				}
 			} else {
-				// Пауза — остаток заморожен
+				// Пауза — остаток заморожен, ПК заблокирован: бесплатно играть нельзя
 				status.RemainingSeconds = endsAt - pausedAt
 				status.EndsAt = 0
-				status.Locked = false
 				status.Paused = true
 			}
 		}
@@ -394,18 +400,24 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 	db.Exec("UPDATE pcs SET is_online = 1, last_seen = ? WHERE id = ?", nowUnix(), id)
 
 	// ожидающие команды для этого ПК
-	cmdRows, err := db.Query("SELECT id, kind FROM pc_commands WHERE pc_id = ? AND status = 'queued' ORDER BY id", id)
+	// (старше 2 минут не отдаём: вчерашнее «выключить» не должно сработать сегодня)
+	cmdRows, err := db.Query("SELECT id, kind FROM pc_commands WHERE pc_id = ? AND status = 'queued' AND created_at > ? ORDER BY id", id, nowUnix()-120)
 	if err == nil {
-		defer cmdRows.Close()
 		for cmdRows.Next() {
 			var c PendingCommand
-			cmdRows.Scan(&c.ID, &c.Kind)
-			status.Commands = append(status.Commands, c)
+			if cmdRows.Scan(&c.ID, &c.Kind) == nil {
+				status.Commands = append(status.Commands, c)
+			}
+		}
+		cmdRows.Close()
+		// отдаём команду один раз, иначе перезагрузка без подтверждения зациклится
+		for _, c := range status.Commands {
+			db.Exec("UPDATE pc_commands SET status = 'sent' WHERE id = ?", c.ID)
 		}
 	}
 
 	// сообщения от админа для этого ПК
-	msgRows, err := db.Query("SELECT id, message FROM pc_messages WHERE pc_id = ? AND status = 'pending' ORDER BY id", id)
+	msgRows, err := db.Query("SELECT id, message FROM pc_messages WHERE pc_id = ? AND status = 'pending' AND created_at > ? ORDER BY id", id, nowUnix()-600)
 	if err == nil {
 		defer msgRows.Close()
 		for msgRows.Next() {
@@ -451,17 +463,20 @@ func pcCommandHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// «выход в Windows» (разблокировка киоска) — только администратор
-	if req.Kind == "exit_to_admin" {
+	if req.Kind == "exit_to_admin" || req.Kind == "shutdown" || req.Kind == "reboot" || req.Kind == "close_apps" {
 		u := currentUser(r)
 		if u == nil || roleLevel(u.Role) < roleLevel(RoleAdmin) {
 			writeErr(w, 403, "Требуются права администратора")
 			return
 		}
 	}
-	var exists int
-	db.QueryRow("SELECT COUNT(*) FROM pcs WHERE id = ?", id).Scan(&exists)
-	if exists == 0 {
+	var online int
+	if err := db.QueryRow("SELECT is_online FROM pcs WHERE id = ?", id).Scan(&online); err != nil {
 		writeErr(w, 404, "ПК не найден")
+		return
+	}
+	if online == 0 {
+		writeErr(w, 400, "ПК не на связи — команда не дойдёт")
 		return
 	}
 	// «выход в Windows» — ставим сессию на паузу, чтобы время не шло
@@ -479,15 +494,13 @@ func pcCommandHandler(w http.ResponseWriter, r *http.Request) {
 
 // pauseSessionForPC ставит активную сессию ПК на паузу (если идёт).
 func pauseSessionForPC(pcID int64) {
-	var sessID int64
-	var status string
-	if err := db.QueryRow("SELECT current_session_id FROM pcs WHERE id = ?", pcID).Scan(&sessID); err != nil || sessID <= 0 {
-		return
-	}
-	if err := db.QueryRow("SELECT status FROM sessions WHERE id = ?", sessID).Scan(&status); err != nil || status != SessionActive {
-		return
-	}
-	db.Exec("UPDATE sessions SET paused_at = ?, status = 'paused' WHERE id = ?", nowUnix(), sessID)
+	withTx(func(q Q) error {
+		cur, err := activeSessionOnPC(q, pcID)
+		if err != nil || cur == nil {
+			return err
+		}
+		return pauseSession(q, cur.ID)
+	})
 }
 
 func pcCommandAllHandler(w http.ResponseWriter, r *http.Request) {
@@ -502,14 +515,14 @@ func pcCommandAllHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Неизвестная команда")
 		return
 	}
-	if req.Kind == "exit_to_admin" {
+	if req.Kind == "exit_to_admin" || req.Kind == "shutdown" || req.Kind == "reboot" || req.Kind == "close_apps" {
 		u := currentUser(r)
 		if u == nil || roleLevel(u.Role) < roleLevel(RoleAdmin) {
 			writeErr(w, 403, "Требуются права администратора")
 			return
 		}
 	}
-	rows, err := db.Query("SELECT id FROM pcs")
+	rows, err := db.Query("SELECT id FROM pcs WHERE is_online = 1")
 	if err != nil {
 		writeErr(w, 500, "Ошибка БД")
 		return
@@ -595,6 +608,15 @@ func agentMessageAckHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Некорректный запрос")
 		return
 	}
+	var pcID int64
+	if err := db.QueryRow("SELECT pc_id FROM pc_messages WHERE id = ?", req.ID).Scan(&pcID); err != nil {
+		writeErr(w, 404, "Сообщение не найдено")
+		return
+	}
+	if !checkPCAgentAuth(r, pcID) {
+		writeErr(w, 401, "Неверный токен агента")
+		return
+	}
 	db.Exec("UPDATE pc_messages SET status = 'acked' WHERE id = ?", req.ID)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -626,7 +648,7 @@ func agentCommandAckHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func validCommand(kind string) bool {
-	return kind == "close_apps" || kind == "shutdown" || kind == "reboot" || kind == "exit_to_admin"
+	return kind == "close_apps" || kind == "shutdown" || kind == "reboot" || kind == "exit_to_admin" || kind == "return_to_kiosk"
 }
 
 // agentHardwareHandler — приём данных о железе и дисках от агента.
@@ -721,6 +743,20 @@ func checkPCAgentAuth(r *http.Request, pcID int64) bool {
 	return tokenHash == "" && os.Getenv("AGENT_TOKEN") == ""
 }
 
+// knownAgent — запрос пришёл от любого зарегистрированного ПК клуба.
+func knownAgent(r *http.Request) bool {
+	token := r.Header.Get("X-PC-Token")
+	if token == "" {
+		return false
+	}
+	if g := os.Getenv("AGENT_TOKEN"); g != "" && token == g {
+		return true
+	}
+	var n int
+	db.QueryRow("SELECT COUNT(*) FROM pcs WHERE token_hash = ?", hashToken(token)).Scan(&n)
+	return n > 0
+}
+
 func trimBearer(s string) string {
 	if strings.HasPrefix(s, "Bearer ") {
 		return strings.TrimPrefix(s, "Bearer ")
@@ -759,7 +795,29 @@ func tickSessions() {
 	rows.Close()
 
 	for _, e := range expired {
-		endSession(e.id, 0)
-		notifyTelegram("⛔ " + e.pcName + ": время сессии истекло.")
+		var res finishResult
+		err := withTx(func(q Q) (err error) {
+			// пока мы читали список, сеанс могли продлить или завершить
+			cur, err := loadSession(q, e.id)
+			if err != nil || cur.Status != SessionActive || cur.EndsAt > nowUnix() {
+				return errSkip
+			}
+			res, err = finishSession(q, e.id, 0)
+			return err
+		})
+		if err == errSkip {
+			continue
+		}
+		if err != nil {
+			log.Printf("сеанс #%d не завершён: %v", e.id, err)
+			continue
+		}
+		msg := "⛔ " + e.pcName + ": время сеанса истекло."
+		if res.Due > 0 {
+			msg += " К оплате: " + moneyStr(res.Due)
+		}
+		notifyTelegram(msg)
 	}
 }
+
+var errSkip = errors.New("skip")

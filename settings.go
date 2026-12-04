@@ -7,19 +7,52 @@ import (
 	"strconv"
 )
 
-func getSettings() Settings {
+func getSettings() Settings { return loadSettings(db) }
+
+// loadSettings читает все настройки одним запросом (внутри транзакции передавать её Q).
+func loadSettings(q Q) Settings {
+	m := map[string]string{}
+	if rows, err := q.Query("SELECT key, value FROM settings"); err == nil {
+		for rows.Next() {
+			var k, v string
+			if rows.Scan(&k, &v) == nil {
+				m[k] = v
+			}
+		}
+		rows.Close()
+	}
+	str := func(key, def string) string {
+		if m[key] == "" {
+			return def
+		}
+		return m[key]
+	}
+	num := func(key string, def float64) float64 {
+		if f, err := strconv.ParseFloat(m[key], 64); err == nil {
+			return f
+		}
+		return def
+	}
+	flag := func(key string, def bool) bool {
+		if m[key] == "" {
+			return def
+		}
+		return m[key] == "1" || m[key] == "true"
+	}
 	return Settings{
-		ClubName:           getSetting("club_name", "Game Club"),
-		Currency:           getSetting("currency", "KGS"),
-		DefaultPricePerMin: getSettingFloat("default_price_per_minute", 1.0),
-		MaxMinutes:         getSettingInt64("max_minutes", 0),
-		BonusRate:          getSettingFloat("bonus_rate", 0.05),
-		RequireShift:       getSettingBool("require_shift", true),
-		TelegramEnabled:    getSettingBool("telegram_enabled", false),
-		TelegramBotToken:   getSetting("telegram_bot_token", ""),
-		TelegramChatID:     getSetting("telegram_chat_id", ""),
-		NotifyLowMinutes:   getSettingInt64("notify_low_minutes", 5),
-		DurationPresets:    getDurationPresets(),
+		ClubName:           str("club_name", "Game Club"),
+		Currency:           str("currency", "KGS"),
+		DefaultPricePerMin: num("default_price_per_minute", 1),
+		MaxMinutes:         int64(num("max_minutes", 0)),
+		BonusRate:          num("bonus_rate", 0.05),
+		RequireShift:       flag("require_shift", true),
+		TelegramEnabled:    flag("telegram_enabled", false),
+		TelegramBotToken:   m["telegram_bot_token"],
+		TelegramChatID:     m["telegram_chat_id"],
+		NotifyLowMinutes:   int64(num("notify_low_minutes", 5)),
+		DurationPresets:    parsePresets(m["duration_presets"]),
+		GridCols:           int64(num("grid_cols", 11)),
+		Walls:              parseWalls(m["walls"]),
 	}
 }
 
@@ -30,8 +63,13 @@ var defaultDurationPresets = []DurationPreset{
 	{Label: "3 часа", Minutes: 180},
 }
 
-func getDurationPresets() []DurationPreset {
-	v := getSetting("duration_presets", "")
+func parseWalls(v string) []int64 {
+	list := []int64{}
+	json.Unmarshal([]byte(v), &list)
+	return list
+}
+
+func parsePresets(v string) []DurationPreset {
 	if v == "" {
 		return defaultDurationPresets
 	}
@@ -51,18 +89,6 @@ func getSetting(key, def string) string {
 	return v
 }
 
-func getSettingFloat(key string, def float64) float64 {
-	v := getSetting(key, "")
-	if v == "" {
-		return def
-	}
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil {
-		return def
-	}
-	return f
-}
-
 func getSettingInt64(key string, def int64) int64 {
 	v := getSetting(key, "")
 	if v == "" {
@@ -75,23 +101,10 @@ func getSettingInt64(key string, def int64) int64 {
 	return i
 }
 
-func getSettingBool(key string, def bool) bool {
-	v := getSetting(key, "")
-	if v == "" {
-		return def
-	}
-	return v == "1" || v == "true"
-}
+func setSetting(key, value string) { putSetting(db, key, value) }
 
-// setSetting — upsert, драйвер-агностичный.
-func setSetting(key, value string) {
-	res, err := db.Exec("UPDATE settings SET value = ? WHERE key = ?", value, key)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n > 0 {
-			return
-		}
-	}
-	db.Exec("INSERT INTO settings (key, value) VALUES (?,?)", key, value)
+func putSetting(q Q, key, value string) error {
+	return run(q, "INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", key, value)
 }
 
 func seedSettings() {
@@ -147,25 +160,69 @@ func envBool(key string, def bool) string {
 }
 
 func settingsGetHandler(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, getSettings())
+	s := getSettings()
+	// токен бота — только владельцу
+	if u := currentUser(r); u == nil || roleLevel(u.Role) < roleLevel(RoleOwner) {
+		s.TelegramBotToken, s.TelegramChatID = "", ""
+	}
+	writeJSON(w, 200, s)
+}
+
+// mapSettingsHandler — сетка и стены карты зала (общие для всех рабочих мест).
+func mapSettingsHandler(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		GridCols int64           `json:"grid_cols"`
+		Walls    []int64         `json:"walls"`
+		Layout   map[int64]int64 `json:"layout"` // id ПК → позиция (при смене числа колонок)
+	}
+	if err := jsonDecode(r, &req); err != nil || req.GridCols < 4 || req.GridCols > 20 || len(req.Walls) > 2000 {
+		writeErr(w, 400, "Некорректный запрос")
+		return
+	}
+	if req.Walls == nil {
+		req.Walls = []int64{}
+	}
+	walls, _ := json.Marshal(req.Walls)
+	err := withTx(func(q Q) error {
+		for id, pos := range req.Layout {
+			if err := run(q, "UPDATE pcs SET layout = ? WHERE id = ?", pos, id); err != nil {
+				return err
+			}
+		}
+		if err := putSetting(q, "grid_cols", itoa(req.GridCols)); err != nil {
+			return err
+		}
+		return putSetting(q, "walls", string(walls))
+	})
+	if err != nil {
+		writeAPIErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func settingsPutHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ClubName           *string  `json:"club_name"`
-		Currency           *string  `json:"currency"`
-		DefaultPricePerMin *float64 `json:"default_price_per_minute"`
-		MaxMinutes         *int64   `json:"max_minutes"`
-		BonusRate          *float64 `json:"bonus_rate"`
-		RequireShift       *bool    `json:"require_shift"`
-		TelegramEnabled    *bool    `json:"telegram_enabled"`
-		TelegramBotToken   *string  `json:"telegram_bot_token"`
-		TelegramChatID     *string  `json:"telegram_chat_id"`
-		NotifyLowMinutes   *int64   `json:"notify_low_minutes"`
+		ClubName           *string           `json:"club_name"`
+		Currency           *string           `json:"currency"`
+		DefaultPricePerMin *float64          `json:"default_price_per_minute"`
+		MaxMinutes         *int64            `json:"max_minutes"`
+		BonusRate          *float64          `json:"bonus_rate"`
+		RequireShift       *bool             `json:"require_shift"`
+		TelegramEnabled    *bool             `json:"telegram_enabled"`
+		TelegramBotToken   *string           `json:"telegram_bot_token"`
+		TelegramChatID     *string           `json:"telegram_chat_id"`
+		NotifyLowMinutes   *int64            `json:"notify_low_minutes"`
 		DurationPresets    *[]DurationPreset `json:"duration_presets"`
 	}
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
+		return
+	}
+	if (req.DefaultPricePerMin != nil && *req.DefaultPricePerMin <= 0) ||
+		(req.BonusRate != nil && (*req.BonusRate < 0 || *req.BonusRate > 1)) ||
+		(req.MaxMinutes != nil && *req.MaxMinutes < 0) {
+		writeErr(w, 400, "Проверьте цену (больше 0), бонусную ставку (0–1) и лимит")
 		return
 	}
 	if req.ClubName != nil {

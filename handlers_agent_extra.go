@@ -1,7 +1,7 @@
 package main
 
 import (
-	"database/sql"
+	"errors"
 	"net/http"
 	"strings"
 )
@@ -23,109 +23,93 @@ func agentClientLoginHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, "Неверный токен агента")
 		return
 	}
-	login := strings.TrimSpace(req.Login)
-
-	var c Client
-	err := db.QueryRow(
-		"SELECT id, name, phone, balance, bonus_points, discount_percent, notes, password_hash, created_at FROM clients WHERE phone = ? OR LOWER(name) = LOWER(?)",
-		login, login,
-	).Scan(&c.ID, &c.Name, &c.Phone, &c.Balance, &c.BonusPoints, &c.DiscountPercent, &c.Notes, &c.PasswordHash, &c.CreatedAt)
-	if err == sql.ErrNoRows {
-		writeErr(w, 404, "Клиент не найден")
+	key := "client|" + itoa(req.PCID) + "|" + strings.ToLower(strings.TrimSpace(req.Login))
+	if loginLimiter.blocked(key) {
+		writeErr(w, 429, tooManyTries)
 		return
 	}
+	c, found, err := findClient(db, req.Login, 0)
 	if err != nil {
-		writeErr(w, 500, "Ошибка БД")
+		writeAPIErr(w, err)
 		return
 	}
-	if c.PasswordHash == "" {
+	if found && c.PasswordHash == "" {
 		writeErr(w, 403, "У клиента не задан пароль. Обратитесь к администратору.")
 		return
 	}
-	if !checkPassword(c.PasswordHash, req.Password) {
-		writeErr(w, 401, "Неверный пароль")
+	if !found || !checkPassword(c.PasswordHash, req.Password) {
+		loginLimiter.fail(key)
+		writeErr(w, 401, "Неверный логин или пароль")
 		return
 	}
+	loginLimiter.reset(key)
 
-	// привязываем клиента к активной сессии на этом ПК
-	db.Exec("UPDATE sessions SET client_id = ? WHERE pc_id = ? AND status IN ('active','paused')", c.ID, req.PCID)
-
-	// автозапуск почасовой сессии с баланса (если ПК свободен и есть баланс)
-	started := startSelfSession(req.PCID, c)
-
-	// сообщение, если вход без запуска сессии (недостаточно баланса)
 	message := ""
-	if !started {
-		var curSess int64
-		db.QueryRow("SELECT current_session_id FROM pcs WHERE id = ?", req.PCID).Scan(&curSess)
-		if curSess == 0 {
-			ppm := effectivePpmForClient(c, req.PCID)
-			if c.Balance <= 0 {
-				message = "Баланс пуст. Пополните баланс у администратора."
-			} else if ppm > 0 && c.Balance < ppm*5 {
-				message = "Недостаточно баланса: нужно минимум на 5 минут (" + moneyStr(round2(ppm*5)) + " сом)."
-			}
+	err = withTx(func(q Q) error {
+		err := startSelfSession(q, req.PCID, c.ID)
+		var ae apiError
+		if errors.As(err, &ae) && ae.code == 402 {
+			message = ae.msg // вход верный, но играть не на что
+			return nil
 		}
+		return err
+	})
+	if err != nil {
+		writeAPIErr(w, err)
+		return
 	}
 	logAction(r, "client_login", "Клиент «"+c.Name+"» вошёл на ПК #"+itoa(req.PCID))
-	writeJSON(w, 200, map[string]interface{}{"client": c, "session_started": started, "message": message})
+	writeJSON(w, 200, map[string]interface{}{"client": c, "session_started": message == "", "message": message})
 }
 
-// effectivePpmForClient — цена за минуту почасового тарифа с учётом скидки клиента.
-func effectivePpmForClient(c Client, pcID int64) float64 {
-	tariff := resolveTariff(0, pcID)
-	if tariff.Kind != TariffHourly {
-		s := getSettings()
-		tariff = Tariff{ID: 0, Name: "Стандарт", Kind: TariffHourly, PricePerMinute: s.DefaultPricePerMin, Active: true}
+// startSelfSession — клиент сам садится за ПК: открытый сеанс, время ограничено балансом,
+// деньги списываются по завершении за фактическое время.
+func startSelfSession(q Q, pcID, clientID int64) error {
+	cur, err := activeSessionOnPC(q, pcID)
+	if err != nil {
+		return err
 	}
-	ppm := tariffPpm(tariff)
-	if ppm <= 0 {
-		ppm = getSettings().DefaultPricePerMin
+	if cur != nil {
+		if cur.ClientID == clientID && cur.Status == SessionActive {
+			return nil // уже играет здесь
+		}
+		return fail(409, "ПК занят другим сеансом")
 	}
-	if c.DiscountPercent > 0 {
-		ppm = ppm * (1 - c.DiscountPercent/100)
+	if err := checkPCReady(q, pcID, false); err != nil {
+		return err
 	}
-	return ppm
-}
-
-// startSelfSession — автозапуск открытой сессии (пост-оплата) при входе.
-// Баланс НЕ списывается сразу — снимается по завершении по фактическому времени.
-// Возвращает true, если сессия была запущена.
-func startSelfSession(pcID int64, c Client) bool {
-	var curSess int64
-	db.QueryRow("SELECT current_session_id FROM pcs WHERE id = ?", pcID).Scan(&curSess)
-	if curSess > 0 || c.Balance <= 0 {
-		return false
+	var other string
+	if q.QueryRow("SELECT p.name FROM sessions s JOIN pcs p ON p.id = s.pc_id WHERE s.client_id = ? AND s.status IN ('active','paused') LIMIT 1", clientID).Scan(&other) == nil {
+		return fail(409, "Вы уже играете на «"+other+"»")
 	}
-
-	ppm := effectivePpmForClient(c, pcID)
-	if ppm <= 0 {
-		return false
+	var due float64
+	if err := q.QueryRow("SELECT COALESCE(SUM(due_amount),0) FROM sessions WHERE client_id = ?", clientID).Scan(&due); err != nil {
+		return err
+	}
+	if due > 0 {
+		return fail(402, "Есть неоплаченный долг "+moneyStr(due)+". Обратитесь к администратору.")
 	}
 
-	// минимальный вход — на 5 минут
-	if c.Balance < ppm*5 {
-		return false
+	st := loadSettings(q)
+	t := minuteTariff(q, st, pcID)
+	factor, err := clientFactor(q, clientID)
+	if err != nil {
+		return err
 	}
-
-	// мягкий лимит: на сколько времени хватит баланса (по завершении спишется по факту)
-	maxSeconds := int64(c.Balance / ppm * 60)
-	if maxMin := getSettings().MaxMinutes; maxMin > 0 && maxSeconds > maxMin*60 {
-		maxSeconds = maxMin * 60
+	bal, err := clientBalance(q, clientID)
+	if err != nil {
+		return err
 	}
-	if maxSeconds < 5*60 {
-		return false
+	rate := minuteRate(t, st) * factor
+	if rate <= 0 {
+		return fail(402, "Для вас не задана цена. Обратитесь к администратору.")
 	}
-
-	tariff := resolveTariff(0, pcID)
-	if tariff.Kind != TariffHourly {
-		tariff = Tariff{ID: 0, Name: "Стандарт", Kind: TariffHourly}
+	if bal < round2(rate*5) {
+		return fail(402, "Недостаточно баланса: нужно минимум на 5 минут ("+moneyStr(rate*5)+"). Пополните у администратора.")
 	}
-
-	if _, err := createOpenSession(pcID, c.ID, tariff.ID, maxSeconds, "Открытый тариф (оплата по завершении)"); err != nil {
-		return false
-	}
-	return true
+	_, err = insertSession(q, startParams{PCID: pcID, ClientID: clientID, Note: "Вход клиента (оплата по завершении)"},
+		t.ID, affordableSeconds(bal, rate, st), 0, rate, true, true)
+	return err
 }
 
 // agentClientRegisterHandler — саморегистрация «стать клиентом».
@@ -154,16 +138,12 @@ func agentClientRegisterHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Укажите пароль")
 		return
 	}
-	// проверка уникальности (по имени или телефону)
-	var exists int
-	if phone != "" {
-		db.QueryRow("SELECT COUNT(*) FROM clients WHERE phone = ?", phone).Scan(&exists)
+	if len([]rune(name)) > 40 || len(phone) > 30 {
+		writeErr(w, 400, "Слишком длинное имя или телефон")
+		return
 	}
-	if exists == 0 {
-		db.QueryRow("SELECT COUNT(*) FROM clients WHERE LOWER(name) = LOWER(?)", name).Scan(&exists)
-	}
-	if exists > 0 {
-		writeErr(w, 409, "Такой клиент уже существует. Войдите в аккаунт.")
+	if err := checkClientForm(name, phone, 0, 0); err != nil {
+		writeAPIErr(w, err)
 		return
 	}
 	hash, err := hashPassword(req.Password)
@@ -179,8 +159,8 @@ func agentClientRegisterHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "Ошибка создания")
 		return
 	}
-	// привязываем к сессии
-	db.Exec("UPDATE sessions SET client_id = ? WHERE pc_id = ? AND status IN ('active','paused')", id, req.PCID)
+	// привязываем к предоплаченному гостевому сеансу; открытый гостевой остаётся за кассой
+	db.Exec("UPDATE sessions SET client_id = ? WHERE pc_id = ? AND client_id = 0 AND open = 0 AND status IN ('active','paused')", id, req.PCID)
 	logAction(r, "client_register", "Клиент «"+name+"» зарегистрировался с ПК #"+itoa(req.PCID))
 
 	var c Client
@@ -202,16 +182,26 @@ func agentClientLogoutHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, "Неверный токен агента")
 		return
 	}
-	// завершаем активную сессию (для открытого тарифа — списание по факту)
-	var sessID int64
-	db.QueryRow("SELECT current_session_id FROM pcs WHERE id = ?", req.PCID).Scan(&sessID)
-	var charged, refund float64
-	var stopped bool
-	if sessID > 0 {
-		_, charged, refund, _, stopped = stopSession(sessID, 0)
+	var res finishResult
+	stopped := false
+	err := withTx(func(q Q) error {
+		cur, err := activeSessionOnPC(q, req.PCID)
+		if err != nil || cur == nil {
+			return err
+		}
+		if cur.ClientID == 0 {
+			return fail(400, "Гостевой сеанс завершает администратор")
+		}
+		stopped = true
+		res, err = finishSession(q, cur.ID, 0)
+		return err
+	})
+	if err != nil {
+		writeAPIErr(w, err)
+		return
 	}
 	logAction(r, "client_logout", "Клиент вышел с ПК #"+itoa(req.PCID))
-	writeJSON(w, 200, map[string]interface{}{"ok": true, "charged": charged, "refund": refund, "stopped": stopped})
+	writeJSON(w, 200, map[string]interface{}{"ok": true, "charged": res.Amount, "refund": res.Refund, "due": res.Due, "stopped": stopped})
 }
 
 // --- Вызов администратора ---
@@ -329,41 +319,34 @@ func agentBuyHandler(w http.ResponseWriter, r *http.Request) {
 		req.Qty = 1
 	}
 
-	// клиент активной сессии (гость не может покупать с баланса)
-	var clientID int64
-	db.QueryRow(`
-		SELECT COALESCE(s.client_id,0)
-		FROM pcs p
-		LEFT JOIN sessions s ON s.id = p.current_session_id AND s.status IN ('active','paused')
-		WHERE p.id = ?`, req.PCID).Scan(&clientID)
-	if clientID <= 0 {
-		writeErr(w, 400, "Гость не может покупать с баланса — оплата через кассу")
-		return
-	}
-
 	var p Product
-	if err := db.QueryRow("SELECT id, name, category, price, stock, active FROM products WHERE id = ?", req.ProductID).
-		Scan(&p.ID, &p.Name, &p.Category, &p.Price, &p.Stock, &p.Active); err != nil {
-		writeErr(w, 404, "Товар не найден")
+	var amount, bal float64
+	err := withTx(func(q Q) error {
+		cur, err := activeSessionOnPC(q, req.PCID)
+		if err != nil {
+			return err
+		}
+		if cur == nil || cur.ClientID <= 0 {
+			return fail(400, "Гость не может покупать с баланса — оплата через кассу")
+		}
+		if p, amount, err = sellProduct(q, req.ProductID, req.Qty, 0, "balance"); err != nil {
+			return err
+		}
+		if err := spendBalance(q, cur.ClientID, amount); err != nil {
+			return err
+		}
+		if bal, err = clientBalance(q, cur.ClientID); err != nil {
+			return err
+		}
+		// товар нужно принести — сообщаем администратору
+		_, err = q.Insert("INSERT INTO calls (pc_id, pc_name, client_name, reason, status, created_at) VALUES (?,?,?,?,?,?)",
+			req.PCID, cur.PCName, cur.ClientName, "Оплачено с баланса: "+p.Name+" ×"+itoa(req.Qty), "open", nowUnix())
+		return err
+	})
+	if err != nil {
+		writeAPIErr(w, err)
 		return
 	}
-	if p.Stock < req.Qty {
-		writeErr(w, 400, "Недостаточно на складе (осталось "+itoa(p.Stock)+")")
-		return
-	}
-
-	amount := round2(p.Price * float64(req.Qty))
-	var bal float64
-	db.QueryRow("SELECT balance FROM clients WHERE id = ?", clientID).Scan(&bal)
-	if bal < amount {
-		writeErr(w, 400, "Недостаточно баланса (нужно "+moneyStr(amount)+", есть "+moneyStr(bal)+")")
-		return
-	}
-
-	db.Exec("UPDATE clients SET balance = balance - ? WHERE id = ?", amount, clientID)
-	db.Exec("UPDATE products SET stock = stock - ? WHERE id = ?", req.Qty, req.ProductID)
-	insertID("INSERT INTO sales (product_id, product_name, qty, unit_price, amount, user_id, shift_id, method, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-		p.ID, p.Name, req.Qty, p.Price, amount, 0, currentShiftID(), "balance", nowUnix())
 	logAction(r, "product_buy", "Покупка «"+p.Name+"» ×"+itoa(req.Qty)+" с баланса = "+moneyStr(amount))
-	writeJSON(w, 200, map[string]interface{}{"amount": amount, "product": p.Name, "balance": round2(bal - amount)})
+	writeJSON(w, 200, map[string]interface{}{"amount": amount, "product": p.Name, "balance": bal})
 }

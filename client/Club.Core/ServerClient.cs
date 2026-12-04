@@ -26,7 +26,7 @@ public class ServerClient
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{Base}/agent/status/{_cfg.PcId}");
         req.Headers.Add("X-PC-Token", _cfg.PcToken);
         using var resp = await _http.SendAsync(req);
-        resp.EnsureSuccessStatusCode();
+        await EnsureOkAsync(resp);
         var json = await resp.Content.ReadAsStringAsync();
         return JsonSerializer.Deserialize<AgentStatus>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new AgentStatus();
     }
@@ -54,7 +54,7 @@ public class ServerClient
     public async Task<ClientLoginResult> ClientLoginAsync(string login, string password)
     {
         var resp = await PostJsonRawAsync("/api/agent/client-login", new { pc_id = _cfg.PcId, login, password });
-        resp.EnsureSuccessStatusCode();
+        await EnsureOkAsync(resp);
         var json = await resp.Content.ReadAsStringAsync();
         var obj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json);
         var result = new ClientLoginResult();
@@ -73,7 +73,7 @@ public class ServerClient
     public async Task<ClientInfo> ClientRegisterAsync(string name, string phone, string password)
     {
         var resp = await PostJsonRawAsync("/api/agent/client-register", new { pc_id = _cfg.PcId, name, phone, password });
-        resp.EnsureSuccessStatusCode();
+        await EnsureOkAsync(resp);
         var json = await resp.Content.ReadAsStringAsync();
         var obj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json);
         if (obj != null && obj.TryGetValue("client", out var clientEl))
@@ -84,7 +84,7 @@ public class ServerClient
     public async Task<Dictionary<string, JsonElement>> ClientLogoutAsync()
     {
         var resp = await PostJsonRawAsync("/api/agent/client-logout", new { pc_id = _cfg.PcId });
-        resp.EnsureSuccessStatusCode();
+        await EnsureOkAsync(resp);
         var json = await resp.Content.ReadAsStringAsync();
         return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json) ?? new Dictionary<string, JsonElement>();
     }
@@ -97,7 +97,7 @@ public class ServerClient
     public async Task<Dictionary<string, JsonElement>> BuyAsync(long productId, long qty = 1)
     {
         var resp = await PostJsonRawAsync("/api/agent/buy", new { pc_id = _cfg.PcId, product_id = productId, qty });
-        resp.EnsureSuccessStatusCode();
+        await EnsureOkAsync(resp);
         var json = await resp.Content.ReadAsStringAsync();
         return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json) ?? new Dictionary<string, JsonElement>();
     }
@@ -109,7 +109,7 @@ public class ServerClient
             using var req = new HttpRequestMessage(HttpMethod.Get, $"{Base}/agent/products/{_cfg.PcId}");
             req.Headers.Add("X-PC-Token", _cfg.PcToken);
             using var resp = await _http.SendAsync(req);
-            resp.EnsureSuccessStatusCode();
+            await EnsureOkAsync(resp);
             var json = await resp.Content.ReadAsStringAsync();
             var obj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json);
             if (obj != null && obj.TryGetValue("products", out var productsEl))
@@ -122,17 +122,30 @@ public class ServerClient
         }
     }
 
-    public async Task<bool> ExitAuthAsync(string password)
+    /// <summary>Проверка пароля администратора: null — верный, иначе текст ошибки.</summary>
+    public async Task<string> ExitAuthAsync(string password)
     {
         try
         {
-            var resp = await PostJsonRawAsync("/api/agent/exit-auth", new { password });
-            return resp.IsSuccessStatusCode;
+            await PostJsonAsync("/api/agent/exit-auth", new { password });
+            return null;
         }
-        catch
+        catch (HttpRequestException ex) when (ex.StatusCode != null) { return ex.Message; }
+        catch { return "Нет связи с сервером"; }
+    }
+
+    /// <summary>Ошибку сервера показываем его же словами («Недостаточно баланса»), а не «402 Payment Required».</summary>
+    private static async Task EnsureOkAsync(HttpResponseMessage resp)
+    {
+        if (resp.IsSuccessStatusCode) return;
+        var text = "Ошибка сервера (" + (int)resp.StatusCode + ")";
+        try
         {
-            return false;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            text = doc.RootElement.GetProperty("error").GetString() ?? text;
         }
+        catch { }
+        throw new HttpRequestException(text, null, resp.StatusCode);
     }
 
     /// <summary>Скачивает фоновое изображение с сервера (null — фона нет).</summary>
@@ -178,6 +191,6 @@ public class ServerClient
     private async Task PostJsonAsync(string path, object body)
     {
         using var resp = await PostJsonRawAsync(path, body);
-        resp.EnsureSuccessStatusCode();
+        await EnsureOkAsync(resp);
     }
 }

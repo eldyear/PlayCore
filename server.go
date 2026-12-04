@@ -1,15 +1,17 @@
 package main
 
 import (
+	"log"
 	"net"
 	"net/http"
 	"sync"
+	"time"
 )
 
 // ServerController — управление HTTP-сервером (старт/стоп) для трея.
 type ServerController struct {
 	mu      sync.Mutex
-	ln      net.Listener
+	srv     *http.Server
 	running bool
 	cert    string
 	key     string
@@ -26,20 +28,24 @@ func (c *ServerController) Start(addr string, handler http.Handler, cert, key st
 	if err != nil {
 		return err
 	}
-	c.ln = ln
 	c.running = true
 	c.cert = cert
 	c.key = key
-	srv := &http.Server{Handler: handler}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	c.srv = srv
 	go func() {
 		if cert != "" && key != "" {
-			srv.ServeTLS(ln, cert, key)
+			err = srv.ServeTLS(ln, cert, key)
 		} else {
-			srv.Serve(ln)
+			err = srv.Serve(ln)
+		}
+		if err != http.ErrServerClosed {
+			log.Printf("сервер остановлен: %v", err)
 		}
 		c.mu.Lock()
-		c.running = false
-		c.ln = nil
+		if c.srv == srv { // не трогаем состояние, если сервер уже запустили заново
+			c.running = false
+		}
 		c.mu.Unlock()
 	}()
 	return nil
@@ -49,10 +55,9 @@ func (c *ServerController) Start(addr string, handler http.Handler, cert, key st
 func (c *ServerController) Stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.running && c.ln != nil {
-		c.ln.Close()
+	if c.running {
+		c.srv.Close()
 		c.running = false
-		c.ln = nil
 	}
 }
 

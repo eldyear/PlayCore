@@ -26,14 +26,14 @@ public class WatchdogWorker : BackgroundService
         {
             try
             {
-                var stale = true;
-                if (File.Exists(heartbeat))
-                    stale = (DateTime.Now - File.GetLastWriteTime(heartbeat)).TotalSeconds > 8;
+                // лаунчер обновляет файл каждую секунду
+                var stale = !File.Exists(heartbeat) ||
+                            (DateTime.UtcNow - File.GetLastWriteTimeUtc(heartbeat)).TotalSeconds > 20;
 
-                if (stale)
+                if (stale && ProcessLauncher.RestartShell(shellExe))
                 {
-                    _logger.LogWarning("агент не отвечает — перезапускаю");
-                    ProcessLauncher.LaunchInUserSession(shellExe);
+                    _logger.LogWarning("агент не отвечал — перезапущен");
+                    await Task.Delay(20000, stoppingToken); // время на запуск
                 }
             }
             catch (Exception ex)

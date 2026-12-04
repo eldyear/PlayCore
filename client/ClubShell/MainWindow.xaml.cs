@@ -22,23 +22,18 @@ public partial class MainWindow : Window
     // --- P/Invoke ---
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-    [DllImport("user32.dll")] private static extern bool ExitWindowsEx(uint uFlags, uint dwReason);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
-    [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
     [DllImport("user32.dll")] private static extern int GetKeyboardLayoutList(int nBuff, [Out] IntPtr[] lpList);
     [DllImport("user32.dll")] private static extern IntPtr ActivateKeyboardLayout(IntPtr hkl, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint idThread);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr pid);
     [DllImport("user32.dll")] private static extern int GetKeyboardLayoutName(StringBuilder pwszKLID);
-    [DllImport("winmm.dll")] private static extern uint waveOutGetVolume(IntPtr hwo, out uint dwVolume);
-    [DllImport("winmm.dll")] private static extern uint waveOutSetVolume(IntPtr hwo, uint dwVolume);
 
     private const uint MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_NOREPEAT = 0x4000;
     private const uint VK_F12 = 0x7B;
     private const int WM_HOTKEY = 0x0312;
     private const int HOTKEY_EXIT = 1;
-    private const uint EWX_SHUTDOWN = 0x0001, EWX_REBOOT = 0x0002, EWX_FORCE = 0x0004;
-    private const byte VK_VOLUME_MUTE = 0xAD, VK_VOLUME_DOWN = 0xAE, VK_VOLUME_UP = 0xAF;
     private const uint KLF_ACTIVATE = 0x00000001;
 
     // --- Перехват Alt+Tab ---
@@ -87,6 +82,8 @@ public partial class MainWindow : Window
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private static readonly IntPtr HWND_TOP = new IntPtr(0);
+    private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+    private const int VK_LWIN = 0x5B, VK_RWIN = 0x5C, VK_ESCAPE = 0x1B;
     private const uint WM_GETICON = 0x007F;
     private const int GCL_HICON = -14;
     private const int GCL_HICONSM = -34;
@@ -96,7 +93,8 @@ public partial class MainWindow : Window
     private SteamDetector _steam;
     private CancellationTokenSource _cts;
     private AgentStatus _status = new();
-    private bool _hasData;
+    private readonly SessionClock _clock = new();
+    private bool _online;
     private bool _pwMode;
     private bool _lastNotified;
     private HwndSource _hwndSource;
@@ -104,10 +102,10 @@ public partial class MainWindow : Window
     private long _bgVersion = -1;
     private bool _hardwareBusy;
     private long _nextHardwareAt;
-    private bool _muted;
     private bool _launching;
     private bool _maintenance;
     private bool _wasPaused;
+    private bool _kiosk; // оболочка Windows заменена на лаунчер
     private bool _lastShellOk = true;
 
     private IntPtr _hook;
@@ -152,7 +150,8 @@ public partial class MainWindow : Window
     {
         if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_EXIT)
         {
-            OpenPassword();
+            if (_maintenance) LeaveMaintenance(); // возврат в киоск пароля не требует
+            else OpenPassword();
             handled = true;
         }
         return IntPtr.Zero;
@@ -163,6 +162,8 @@ public partial class MainWindow : Window
         try
         {
             Log.Write("запуск агента...");
+            StartTimer(); // первым делом: таймер подаёт сторожу признак жизни
+            _kiosk = IsShellReplaced();
             _cfg = AgentConfig.Load(ConfigPath());
             Log.Write("конфиг: " + ConfigPath() +
                       " | сервер=" + (_cfg.ServerUrl ?? "") +
@@ -173,7 +174,6 @@ public partial class MainWindow : Window
 
             LoadGames();
             _cts = new CancellationTokenSource();
-            StartTimer();
             UpdateLangLabel();
             UpdateNetStatus();
             UpdateVolumeSlider();
@@ -199,28 +199,43 @@ public partial class MainWindow : Window
         _timer.Start();
     }
 
+    private static long NowMs => Environment.TickCount64;
+
     private void UpdateTimer()
     {
+        WriteHeartbeat();
         try
         {
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            if (_status.SessionOpen)
-            {
-                // открытый тариф — считаем прошедшее время (не обратный отсчёт)
-                var elapsed = now - _status.SessionStartedAt;
-                if (elapsed < 0) elapsed = 0;
-                SidebarTimer.Text = FormatTime(elapsed);
-            }
-            else
-            {
-                var remaining = _status.EndsAt - now;
-                if (remaining < 0) remaining = 0;
-                SidebarTimer.Text = FormatTime(remaining);
-            }
+            RefreshScreen();
+            UpdateTimePlate();
             ClockText.Text = DateTime.Now.ToString("HH:mm");
             UpdateNetStatus();
+            NotifyLowTime();
         }
         catch { }
+    }
+
+    private void UpdateTimePlate()
+    {
+        long left = _clock.Remaining(NowMs), played = _clock.Elapsed(NowMs);
+        SidebarTimer.Text = FormatTime(_status.SessionOpen ? played : left);
+        TimePlate.Share = _status.SessionOpen ? 1 : (double)left / Math.Max(1, left + played);
+        // время на исходе — горит вся плашка, как на карте у администратора
+        var low = !_status.SessionOpen && left <= _cfg.LowThresholdMinutes * 60;
+        if (low) TimePlate.Share = 1;
+        TimePlate.Fill = (Brush)FindResource(low ? "Warn" : "Play");
+    }
+
+    private void NotifyLowTime()
+    {
+        var left = _clock.Remaining(NowMs);
+        var low = left > 0 && left <= _cfg.LowThresholdMinutes * 60;
+        if (low && !_lastNotified)
+        {
+            Toast.Show("Осталось " + (left + 59) / 60 + " мин. Продлить можно у администратора", 8);
+            try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+        }
+        _lastNotified = low;
     }
 
     // --- Нижняя панель: язык / интернет / громкость ---
@@ -253,7 +268,7 @@ public partial class MainWindow : Window
             case "040c": return "FR";
             case "040a": return "ES";
             case "0410": return "IT";
-            case "0428": return "KY";
+            case "0440": return "KY";
             case "0423": return "BY";
             default: return low.ToUpperInvariant();
         }
@@ -284,9 +299,7 @@ public partial class MainWindow : Window
         try
         {
             var ok = System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
-            NetStatus.Text = ok ? "\uE839" : "\uE774"; // Ethernet / Globe
-            NetStatus.Foreground = (System.Windows.Media.Brush)FindResource(ok ? "Cyan" : "Blood");
-            NetStatus.ToolTip = ok ? "Интернет: есть" : "Интернет: нет";
+            NetStatus.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
         }
         catch { }
     }
@@ -297,37 +310,31 @@ public partial class MainWindow : Window
     {
         try
         {
-            uint vol;
-            if (waveOutGetVolume(IntPtr.Zero, out vol) == 0)
-            {
-                var left = vol & 0xFFFF;
-                _volUpdating = true;
-                VolumeSlider.Value = left * 100.0 / 65535.0;
-                _volUpdating = false;
-            }
+            _volUpdating = true;
+            VolumeSlider.Value = SystemVolume.Level * 100;
+            VolumeMuteBtn.Content = SystemVolume.Muted ? "Без звука" : "Звук";
         }
-        catch { }
+        catch { } // нет звуковой карты
+        finally { _volUpdating = false; }
     }
 
     private void VolumeMute_Click(object sender, RoutedEventArgs e)
     {
-        keybd_event(VK_VOLUME_MUTE, 0, 0, UIntPtr.Zero);
-        _muted = !_muted;
-        VolumeMuteBtn.Content = _muted ? "\uE74F" : "\uE767"; // Mute / Volume
+        try { SystemVolume.Muted = !SystemVolume.Muted; } catch { }
+        UpdateVolumeSlider();
     }
 
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_volUpdating) return;
-        var v = Math.Max(0, Math.Min(65535, (uint)(VolumeSlider.Value * 65535 / 100.0)));
-        var vol = (v & 0xFFFF) | (v << 16);
-        waveOutSetVolume(IntPtr.Zero, vol);
+        if (_volUpdating || !IsLoaded) return;
+        try { SystemVolume.Level = VolumeSlider.Value / 100; } catch { }
     }
 
     private static string FormatTime(long seconds)
     {
-        var t = TimeSpan.FromSeconds(seconds);
-        return ((int)t.TotalHours).ToString("00") + ":" + t.Minutes.ToString("00");
+        long h = seconds / 3600, m = seconds % 3600 / 60;
+        if (h > 0) return m > 0 ? $"{h} ч {m:00}" : $"{h} ч";
+        return m >= 10 ? $"{m} мин" : $"{m}:{seconds % 60:00}";
     }
 
     // --- Сайдбар: клиент / гость ---
@@ -335,30 +342,12 @@ public partial class MainWindow : Window
     private void UpdateSidebar()
     {
         var logged = _status.ClientId > 0 && !string.IsNullOrEmpty(_status.ClientName);
-        if (logged)
-        {
-            SidebarTitle.Text = _status.ClientName;
-            SidebarTimerLabel.Text = _status.SessionOpen ? "ВРЕМЯ В СЕАНСЕ" : "ОСТАЛОСЬ ВРЕМЕНИ";
-            SidebarTimerLabel.Visibility = Visibility.Visible;
-            SidebarTimer.Visibility = Visibility.Visible;
-            SidebarBalance.Text = "Баланс: " + _status.ClientBalance.ToString("0.##") + " сом";
-            SidebarBonus.Text = "Бонусы: " + _status.ClientBonusPoints;
-            SidebarBalance.Visibility = Visibility.Visible;
-            SidebarBonus.Visibility = Visibility.Visible;
-            RegisterBtn.Visibility = Visibility.Collapsed;
-            LogoutBtn.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            SidebarTitle.Text = "Гость";
-            SidebarTimerLabel.Text = "ОСТАЛОСЬ ВРЕМЕНИ";
-            SidebarTimerLabel.Visibility = Visibility.Visible;
-            SidebarTimer.Visibility = Visibility.Visible;
-            SidebarBalance.Visibility = Visibility.Collapsed;
-            SidebarBonus.Visibility = Visibility.Collapsed;
-            RegisterBtn.Visibility = Visibility.Visible;
-            LogoutBtn.Visibility = Visibility.Collapsed;
-        }
+        SidebarTitle.Text = logged ? _status.ClientName : "Гость";
+        SidebarTimerLabel.Text = _status.SessionOpen ? "играете" : "осталось";
+        SidebarBalance.Text = _status.ClientBalance.ToString("0.##") + " сом";
+        SidebarBonus.Text = "бонусы: " + _status.ClientBonusPoints;
+        MoneyRow.Visibility = LogoutBtn.Visibility = logged ? Visibility.Visible : Visibility.Collapsed;
+        RegisterBtn.Visibility = logged ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private async Task PollOnceAsync()
@@ -371,30 +360,10 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private void ShowToast(string text)
-    {
-        PillText.Text = text;
-        Pill.Visibility = Visibility.Visible;
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(3000);
-            await Dispatcher.InvokeAsync(() =>
-            {
-                if (PillText.Text == text) Pill.Visibility = Visibility.Collapsed;
-            });
-        });
-    }
+    private static void ShowToast(string text) => Toast.Show(text);
 
-    private static string FriendlyError(Exception ex)
-    {
-        var msg = ex.Message ?? "";
-        // HttpRequestException: "Response status code does not indicate success: 404 (Not Found)."
-        var i = msg.IndexOf("): ");
-        if (i >= 0) msg = msg.Substring(i + 3);
-        i = msg.IndexOf(" (");
-        if (i >= 0) msg = msg.Substring(0, i);
-        return msg.Length == 0 ? "Ошибка" : msg;
-    }
+    private static string FriendlyError(Exception ex) =>
+        ex is System.Net.Http.HttpRequestException { StatusCode: not null } ? ex.Message : "Нет связи с сервером";
 
     // --- Вход (экран блокировки) / регистрация / выход ---
 
@@ -403,18 +372,6 @@ public partial class MainWindow : Window
     private void LockPasswordBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) _ = LockLoginAsync();
-    }
-
-    private void LockShowPwd_Click(object sender, RoutedEventArgs e)
-    {
-        LockPasswordBox.PasswordChar = (LockPasswordBox.PasswordChar == '\0') ? '\u25CF' : '\0';
-    }
-
-    private void RegShowPwd_Click(object sender, RoutedEventArgs e)
-    {
-        var ch = (RegPasswordBox.PasswordChar == '\0') ? '\u25CF' : '\0';
-        RegPasswordBox.PasswordChar = ch;
-        RegPasswordBox2.PasswordChar = ch;
     }
 
     private void RegPasswordBox2_KeyDown(object sender, KeyEventArgs e)
@@ -456,7 +413,6 @@ public partial class MainWindow : Window
         RegPhoneBox.Text = "";
         RegPasswordBox.Password = "";
         RegPasswordBox2.Password = "";
-        RegShowPwd.IsChecked = false;
         RegisterError.Text = "";
         RegisterView.Visibility = Visibility.Visible;
         RegNameBox.Focus();
@@ -468,7 +424,6 @@ public partial class MainWindow : Window
         RegPhoneBox.Text = "";
         RegPasswordBox.Password = "";
         RegPasswordBox2.Password = "";
-        RegShowPwd.IsChecked = false;
         RegisterError.Text = "";
         RegisterView.Visibility = Visibility.Visible;
         RegNameBox.Focus();
@@ -499,8 +454,7 @@ public partial class MainWindow : Window
             RegPhoneBox.Text = "";
             RegPasswordBox.Password = "";
             RegPasswordBox2.Password = "";
-            RegShowPwd.IsChecked = false;
-            ShowToast("Аккаунт создан: " + client.Name);
+                ShowToast("Аккаунт создан: " + client.Name);
             await PollOnceAsync();
         }
         catch (Exception ex)
@@ -514,12 +468,13 @@ public partial class MainWindow : Window
         try
         {
             var resp = await _client.ClientLogoutAsync();
-            if (resp.TryGetValue("charged", out var cEl) && cEl.GetDouble() > 0)
-                ShowToast("Списано за время: " + cEl.GetDouble().ToString("0.##") + " сом");
-            else if (resp.TryGetValue("refund", out var rEl) && rEl.GetDouble() > 0)
-                ShowToast("Возвращено: " + rEl.GetDouble().ToString("0.##") + " сом");
+            double Sum(string k) => resp.TryGetValue(k, out var el) ? el.GetDouble() : 0;
+            var text = "Время: " + Sum("charged").ToString("0.##") + " сом";
+            if (Sum("refund") > 0) text += " · на баланс возвращено " + Sum("refund").ToString("0.##");
+            if (Sum("due") > 0) text += " · доплатите администратору " + Sum("due").ToString("0.##");
+            ShowToast(text);
         }
-        catch { }
+        catch (Exception ex) { ShowToast(FriendlyError(ex)); }
         await PollOnceAsync();
     }
 
@@ -535,6 +490,8 @@ public partial class MainWindow : Window
     private async Task OpenShopAsync()
     {
         _shopProducts = await _client.GetProductsAsync();
+        foreach (var p in _shopProducts)
+            p.Category = string.IsNullOrWhiteSpace(p.Category) ? "Разное" : p.Category.Trim();
         _currentCategory = "";
         ShowCategories();
         MenuView.Visibility = Visibility.Visible;
@@ -549,15 +506,11 @@ public partial class MainWindow : Window
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(c => c)
             .ToList();
-        // товары без категории — отдельная «категория»
-        var uncat = _shopProducts.Any(p => string.IsNullOrWhiteSpace(p.Category));
-        MenuTitle.Text = "Магазин";
+        MenuTitle.Text = "Еда и напитки";
         MenuBackBtn.Visibility = Visibility.Collapsed;
         var items = new List<CategoryVm>();
         foreach (var c in categories)
             items.Add(new CategoryVm { Name = c, PriceLabel = "" });
-        if (uncat)
-            items.Add(new CategoryVm { Name = "Разное", PriceLabel = "" });
         if (items.Count == 0)
         {
             // нет категорий — сразу товары
@@ -575,8 +528,6 @@ public partial class MainWindow : Window
         IEnumerable<ProductInfo> list = _shopProducts;
         if (!string.IsNullOrEmpty(category))
             list = list.Where(p => string.Equals((p.Category ?? "").Trim(), category, StringComparison.OrdinalIgnoreCase));
-        else
-            list = list.Where(p => string.IsNullOrWhiteSpace(p.Category));
         MenuList.ItemsSource = list.Select(p => new ProductVm { Id = p.Id, Name = p.Name, PriceLabel = p.Price.ToString("0.##") + " сом" }).ToList();
     }
 
@@ -601,8 +552,16 @@ public partial class MainWindow : Window
         }
         if (b.Tag is ProductVm vm)
         {
-            MenuView.Visibility = Visibility.Collapsed;
             var loggedIn = _status.ClientId > 0;
+            // деньги списываются сразу, поэтому первое нажатие только спрашивает
+            if (!vm.Armed)
+            {
+                foreach (var other in (MenuList.ItemsSource as IEnumerable<ProductVm>) ?? Array.Empty<ProductVm>()) other.Armed = false;
+                vm.Ask = loggedIn ? "Купить за " : "Заказать за ";
+                vm.Armed = true;
+                return;
+            }
+            MenuView.Visibility = Visibility.Collapsed;
             try
             {
                 if (loggedIn)
@@ -692,13 +651,12 @@ public partial class MainWindow : Window
 
     private void ShowStartupError(string message)
     {
+        _screen = Screen.NoConnection; // чтобы таймер не стёр текст ошибки
         ShowShell(topmost: true);
         LockView.Visibility = Visibility.Visible;
         LauncherView.Visibility = Visibility.Collapsed;
         PasswordView.Visibility = Visibility.Collapsed;
-        LockTitle.Text = "ОШИБКА ЗАПУСКА";
-        LockCode.Text = message;
-        LockHint.Text = "Подробности в agent.log";
+        ShowLockText("", "Лаунчер не запустился", message + "\nПодробности в agent.log", "Warn");
     }
 
     /// <summary>Каталог exe — надёжнее AppContext.BaseDirectory, когда агент запущен как оболочка.</summary>
@@ -760,6 +718,7 @@ public partial class MainWindow : Window
                 tiles.Add(new GameTileViewModel { Game = g, Icon = IconFor(g) });
             }
             GamesList.ItemsSource = tiles;
+            GamesEmpty.Visibility = tiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             _ = LoadCoversAsync(tiles);
 
             Log.Write($"игры: Steam={steamGames.Count}, папка={folder} (есть={Directory.Exists(folder)}, lnk={lnkCount}), json={jsonCount}, плиток={tiles.Count}");
@@ -836,8 +795,6 @@ public partial class MainWindow : Window
     {
         while (!_cts.IsCancellationRequested)
         {
-            WriteHeartbeat();
-
             // Статус оболочки: шлём при изменении (открыт/закрыт рабочий стол = explorer)
             try
             {
@@ -858,10 +815,13 @@ public partial class MainWindow : Window
             try { status = await _client.GetStatusAsync(); }
             catch { /* связь потеряна */ }
 
-            if (status != null)
-                await Dispatcher.InvokeAsync(() => ApplyStatus(status));
-            else
-                await Dispatcher.InvokeAsync(ShowNoConnection);
+            _online = status != null;
+            try
+            {
+                if (status != null) await Dispatcher.InvokeAsync(() => ApplyStatus(status));
+                else await Dispatcher.InvokeAsync(RefreshScreen);
+            }
+            catch (Exception ex) { Log.Write("статус: " + ex); } // опрос не должен остановиться
 
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, _cfg.PollSeconds)));
         }
@@ -894,6 +854,7 @@ public partial class MainWindow : Window
     {
         if (s == _screen) return; // не перерисовываем, если экран тот же (иначе сбрасывается ввод)
         _screen = s;
+        CloseForms(); // форма прошлого экрана не должна закрывать новый
         switch (s)
         {
             case Screen.Lock: RenderLock(); break;
@@ -903,11 +864,20 @@ public partial class MainWindow : Window
         }
     }
 
+    private void CloseForms()
+    {
+        RegisterView.Visibility = Visibility.Collapsed;
+        MenuView.Visibility = Visibility.Collapsed;
+    }
+
     private void ApplyStatus(AgentStatus s)
     {
         _status = s;
-        _hasData = true;
+        _clock.Update(s, NowMs);
+        _online = true;
         UpdateSidebar();
+        NewsList.ItemsSource = s.Announcements;
+        if (_screen == Screen.Lock) ShowLockStatus();
 
         // фон обновился на сервере — перезагружаем
         if (s.BackgroundVersion != _bgVersion)
@@ -926,60 +896,44 @@ public partial class MainWindow : Window
         // сообщения от админа
         if (s.Messages != null && s.Messages.Count > 0)
         {
-            var last = s.Messages[s.Messages.Count - 1];
-            ShowMessage(last.Message);
+            ShowMessage(string.Join("\n\n", s.Messages.Select(m => m.Message)));
             foreach (var m in s.Messages)
                 _ = _client.AckMessageAsync(m.Id);
         }
 
-        // выход из режима обслуживания: только при переходе пауза → не пауза
-        // (иначе окно сразу перерисовывается пустым/чёрным, когда сессия ещё активна)
-        if (_maintenance && _wasPaused && !s.Paused)
-        {
-            _maintenance = false;
-            _screen = Screen.None;
-            Show();
-            Activate();
-        }
+        // администратор снял паузу — возвращаем киоск
+        if (_maintenance && _wasPaused && !s.Paused) LeaveMaintenance();
         _wasPaused = s.Paused;
-
-        var screen = _pwMode ? Screen.Password : (s.Locked ? Screen.Lock : Screen.Launcher);
-        SetScreen(screen);
-
-        // уведомление о малом остатке
-        var low = _cfg.LowThresholdMinutes * 60;
-        if (screen == Screen.Launcher && s.RemainingSeconds > 0 && s.RemainingSeconds <= low)
-        {
-            if (!_lastNotified)
-            {
-                _lastNotified = true;
-                PillText.Text = $"Осталось {low / 60} минут";
-                Pill.Visibility = Visibility.Visible;
-            }
-        }
-        else
-        {
-            _lastNotified = false;
-            Pill.Visibility = Visibility.Collapsed;
-        }
+        RefreshScreen();
     }
 
-    private void ShowNoConnection()
+    /// <summary>Единственное место, где решается, что показать. Вызывается каждую секунду.</summary>
+    private void RefreshScreen()
     {
-        _hasData = false;
-        if (_pwMode) { SetScreen(Screen.Password); return; }
-        SetScreen(Screen.NoConnection);
+        if (_maintenance) return;
+        var play = _clock.CanPlay(NowMs);
+        SetScreen(_pwMode ? Screen.Password : play ? Screen.Launcher : _online ? Screen.Lock : Screen.NoConnection);
+        if (!play || _pwMode) HoldOnTop();
+    }
+
+    /// <summary>Пока ПК заблокирован, игра или другое окно не должны оказаться поверх.</summary>
+    private void HoldOnTop()
+    {
+        if (_switcherVisible) HideAltTab();
+        Topmost = true;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (GetForegroundWindow() == hwnd) return;
+        FocusWindow(hwnd);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     }
 
     private void RenderNoConnection()
     {
-        ShowShell(topmost: false);
+        ShowShell(topmost: true);
         LockView.Visibility = Visibility.Visible;
         LauncherView.Visibility = Visibility.Collapsed;
         PasswordView.Visibility = Visibility.Collapsed;
-        LockTitle.Text = "НЕТ СВЯЗИ С СЕРВЕРОМ";
-        LockCode.Text = "";
-        LockHint.Text = "Ctrl+Shift+F12 — выход в Windows";
+        ShowLockText(_status.PcName, "Нет связи с сервером", "Позовите администратора. Компьютер подключится сам, когда связь вернётся.", "Warn");
     }
 
     private void RenderLock()
@@ -988,12 +942,26 @@ public partial class MainWindow : Window
         LockView.Visibility = Visibility.Visible;
         LauncherView.Visibility = Visibility.Collapsed;
         PasswordView.Visibility = Visibility.Collapsed;
-        Pill.Visibility = Visibility.Collapsed;
-        LockTitle.Text = "ВРЕМЯ ИСТЕКЛО";
-        LockCode.Text = $"Зона: {_status.Zone}   |   ПК: {_status.PcName}";
-        LockHint.Text = "Обратитесь к администратору";
+        MenuView.Visibility = Visibility.Collapsed;
+        ShowLockStatus();
         LockLoginBox.Text = "";
         LockPasswordBox.Password = "";
+    }
+
+    private void ShowLockStatus()
+    {
+        if (_status.Paused) ShowLockText(_status.PcName, "Сеанс на паузе", "Время не идёт. Продолжить можно у администратора.", "Play");
+        else ShowLockText(_status.PcName, "Свободен", "Войдите в аккаунт или попросите администратора включить время.", "Play");
+        LoginPanel.Visibility = _status.Paused ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ShowLockText(string big, string title, string hint, string fill)
+    {
+        LockCode.Text = string.IsNullOrEmpty(big) ? Environment.MachineName : big;
+        LockTitle.Text = title;
+        LockHint.Text = hint;
+        LockFill.Fill = (Brush)FindResource(fill);
+        LoginPanel.Visibility = Visibility.Collapsed;
     }
 
     private void RenderLauncher()
@@ -1002,7 +970,7 @@ public partial class MainWindow : Window
         LockView.Visibility = Visibility.Collapsed;
         LauncherView.Visibility = Visibility.Visible;
         PasswordView.Visibility = Visibility.Collapsed;
-        FooterInfo.Text = $"PC: {_status.PcName}  |  КОД: {_status.PcId}";
+        FooterInfo.Text = _status.PcName;
     }
 
     private void RenderPassword()
@@ -1041,7 +1009,7 @@ public partial class MainWindow : Window
         _pwMode = false;
         PasswordError.Text = "";
         PasswordBox.Clear();
-        SetScreen(_status != null && _status.Locked ? Screen.Lock : Screen.Launcher);
+        RefreshScreen();
     }
 
     private void PasswordView_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => CancelPassword();
@@ -1050,7 +1018,9 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == System.Windows.Input.Key.Escape && _pwMode) { CancelPassword(); e.Handled = true; }
+        if (e.Key != System.Windows.Input.Key.Escape) return;
+        if (_pwMode) { CancelPassword(); e.Handled = true; }
+        else CloseForms();
     }
 
     private void PasswordBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -1072,24 +1042,45 @@ public partial class MainWindow : Window
         }
 
         // 2) проверка на сервере
-        var ok = await _client.ExitAuthAsync(pass);
-        if (ok) EnterMaintenance();
-        else PasswordError.Text = string.IsNullOrEmpty(_cfg.LocalAdminPassword)
-            ? "Локальный пароль не задан в agent.json. Введите пароль администратора сервера."
-            : "Неверный пароль или нет связи";
+        var error = await _client.ExitAuthAsync(pass);
+        if (error == null) EnterMaintenance();
+        else PasswordError.Text = error;
     }
 
+    /// <summary>Выход в обычный Windows. Обратно: Ctrl+Shift+F12 или «Вернуть киоск» в админке.</summary>
     private void EnterMaintenance()
     {
         _pwMode = false;
-        LockView.Visibility = Visibility.Collapsed;
-        LauncherView.Visibility = Visibility.Collapsed;
-        PasswordView.Visibility = Visibility.Collapsed;
-        Pill.Visibility = Visibility.Collapsed;
-        Topmost = false;          // снять «поверх всех окон», чтобы не закрывать рабочий стол
-        _screen = Screen.None;    // при следующем показе экран перерисуется (иначе чёрный)
+        _maintenance = true;
+        PasswordBox.Clear();
+        Topmost = false;
+        _screen = Screen.None;    // при возврате экран перерисуется
         Hide();
         try { Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true }); } catch { }
+    }
+
+    private void LeaveMaintenance()
+    {
+        if (!_maintenance) return;
+        _maintenance = false;
+        _screen = Screen.None;
+        // рабочий стол закрываем, только если он открыт поверх киоска, а не штатная оболочка
+        if (_kiosk)
+            foreach (var p in Process.GetProcessesByName("explorer"))
+                try { p.Kill(); } catch { }
+        Show();
+        Activate();
+        RefreshScreen();
+    }
+
+    private static bool IsShellReplaced()
+    {
+        try
+        {
+            var shell = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Winlogon", "Shell", null) as string;
+            return shell != null && shell.Contains("ClubShell", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
     }
 
     private async void GameButton_Click(object sender, RoutedEventArgs e)
@@ -1102,7 +1093,7 @@ public partial class MainWindow : Window
     private async Task LaunchGameAsync(GameConfig g)
     {
         _launching = true;
-        LoadingText.Text = "Запуск: " + g.Name;
+        LoadingText.Text = "Запускаем " + g.Name;
         LoadingOverlay.Visibility = Visibility.Visible;
         try
         {
@@ -1113,7 +1104,15 @@ public partial class MainWindow : Window
                 UseShellExecute = true
             };
             if (!string.IsNullOrEmpty(g.Args)) psi.Arguments = g.Args;
-            try { proc = Process.Start(psi); } catch { }
+            // многие игры ищут свои файлы в рабочем каталоге
+            if (g.Command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(g.Command)) psi.WorkingDirectory = Path.GetDirectoryName(g.Command);
+            try { proc = Process.Start(psi); }
+            catch (Exception ex)
+            {
+                Log.Write("запуск «" + g.Name + "»: " + ex.Message);
+                ShowToast("Не удалось запустить: " + g.Name);
+                return;
+            }
 
             if (proc == null || g.Command.StartsWith("steam://", StringComparison.OrdinalIgnoreCase))
             {
@@ -1228,7 +1227,16 @@ public partial class MainWindow : Window
             bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
 
-            if (vk == VK_TAB && down && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0)
+            // в киоске нет «Пуска»; на заблокированном ПК нельзя переключать окна
+            if (!_maintenance)
+            {
+                var alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+                var blocked = _screen != Screen.Launcher;
+                if ((vk == VK_LWIN || vk == VK_RWIN) && (_kiosk || blocked)) return (IntPtr)1;
+                if (blocked && alt && (vk == VK_TAB || vk == VK_ESCAPE)) return (IntPtr)1;
+            }
+
+            if (!_maintenance && vk == VK_TAB && down && (GetAsyncKeyState(VK_MENU) & 0x8000) != 0)
             {
                 bool reverse = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0 || (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
                 Dispatcher.BeginInvoke(() => OnAltTab(reverse));
@@ -1376,12 +1384,14 @@ public partial class MainWindow : Window
             case "close_apps": CloseApps(); break;
             case "shutdown": RunShutdown("/s"); break;
             case "reboot": RunShutdown("/r"); break;
-            case "exit_to_admin": _maintenance = true; EnterMaintenance(); break;
+            case "exit_to_admin": EnterMaintenance(); break;
+            case "return_to_kiosk": LeaveMaintenance(); break;
         }
     }
 
     private void ShowMessage(string text)
     {
+        if (_maintenance) { ShowToast(text); return; } // окно скрыто
         MessageText.Text = text;
         MessageOverlay.Visibility = Visibility.Visible;
         Topmost = true; // поверх игры
@@ -1452,11 +1462,27 @@ public class GameTileViewModel : System.ComponentModel.INotifyPropertyChanged
     public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
 }
 
-public class ProductVm
+public class ProductVm : System.ComponentModel.INotifyPropertyChanged
 {
     public long Id { get; set; }
     public string Name { get; set; } = "";
-    public string PriceLabel { get; set; } = "";
+    public string Ask { get; set; } = "";
+
+    private string _price = "";
+    public string PriceLabel { get => _armed ? Ask + _price : _price; set => _price = value; }
+
+    private bool _armed;
+    public bool Armed
+    {
+        get => _armed;
+        set
+        {
+            _armed = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(null));
+        }
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
 }
 
 public class CategoryVm

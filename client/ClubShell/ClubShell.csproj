@@ -18,5 +18,6 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Assets/vexel.png" />
+    <Resource Include="Assets/*.ttf" />
   </ItemGroup>
 </Project>

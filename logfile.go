@@ -18,5 +18,6 @@ func initLogFile() {
 	if err != nil {
 		return
 	}
-	log.SetOutput(io.MultiWriter(os.Stdout, f))
+	// файл первым: в GUI-сборке stdout нет, и MultiWriter остановился бы на его ошибке
+	log.SetOutput(io.MultiWriter(f, os.Stdout))
 }

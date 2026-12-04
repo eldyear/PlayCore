@@ -27,6 +27,7 @@ public class AgentStatus
     [JsonPropertyName("server_time")] public long ServerTime { get; set; }
     [JsonPropertyName("background_version")] public long BackgroundVersion { get; set; }
     [JsonPropertyName("commands")] public List<PendingCommand> Commands { get; set; } = new();
+    [JsonPropertyName("announcements")] public List<AnnouncementInfo> Announcements { get; set; } = new();
     [JsonPropertyName("messages")] public List<PendingMessage> Messages { get; set; } = new();
 }
 
@@ -62,20 +63,10 @@ public class PendingMessage
     [JsonPropertyName("message")] public string Message { get; set; } = "";
 }
 
-public class ComplianceReport
+public class AnnouncementInfo
 {
-    [JsonPropertyName("windows")] public string Windows { get; set; } = "unknown";
-    [JsonPropertyName("windows_ok")] public bool WindowsOk { get; set; }
-    [JsonPropertyName("tpm")] public string Tpm { get; set; } = "unknown";
-    [JsonPropertyName("tpm_ok")] public bool TpmOk { get; set; }
-    [JsonPropertyName("secure_boot")] public string SecureBoot { get; set; } = "unknown";
-    [JsonPropertyName("secure_boot_ok")] public bool SecureBootOk { get; set; }
-    [JsonPropertyName("vbs")] public string Vbs { get; set; } = "unknown";
-    [JsonPropertyName("vbs_ok")] public bool VbsOk { get; set; }
-    [JsonPropertyName("test_signing")] public string TestSigning { get; set; } = "unknown";
-    [JsonPropertyName("test_signing_ok")] public bool TestSigningOk { get; set; }
-    [JsonPropertyName("verdict")] public string Verdict { get; set; } = "unknown";
-    [JsonPropertyName("checked_at")] public long CheckedAt { get; set; }
+    [JsonPropertyName("title")] public string Title { get; set; } = "";
+    [JsonPropertyName("text")] public string Text { get; set; } = "";
 }
 
 public class DiskInfo
