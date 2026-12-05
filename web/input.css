@@ -13,10 +13,10 @@
   color-scheme: light;
 }
 [data-theme="night"] {
-  --floor: 13 45 44; --plate: 26 69 67; --well: 19 56 55; --line: 50 99 95;
-  --ink: 233 241 235; --ink2: 170 197 190; --ink3: 116 151 145; --link: 102 224 213;
-  --act: 233 241 235; --onact: 10 44 43; --play: 10 120 114; --warn: 192 64 12; --warnt: 255 156 104;
-  --book: 226 174 18; --bad: 255 138 124; --bar: 7 31 30; --onbar: 214 228 219;
+  --floor: 9 10 18; --plate: 30 32 53; --well: 19 20 35; --line: 54 57 88;
+  --ink: 234 236 247; --ink2: 162 167 198; --ink3: 112 117 152; --link: 150 160 255;
+  --act: 234 236 247; --onact: 9 10 18; --play: 67 64 196; --warn: 192 64 12; --warnt: 255 156 104;
+  --book: 226 174 18; --bad: 255 138 124; --bar: 4 5 11; --onbar: 218 221 238;
   color-scheme: dark;
 }
 
@@ -145,7 +145,7 @@ details[open] > summary::after { content: '−'; }
 .bk.blue { background: rgb(var(--play)); } .bk.green { background: rgb(var(--act)); color: rgb(var(--onact)); }
 .bk.purple { background: rgb(var(--book)); color: #0a2c2b; } .bk.gray { background: rgb(var(--line)); }
 
-.login { background: linear-gradient(135deg, rgb(var(--play)) 46%, rgb(var(--floor)) 46%); }
+.login { overflow: hidden; background: linear-gradient(135deg, rgb(var(--play)) 46%, rgb(var(--floor)) 46%); }
 .toast { background: rgb(var(--bar)); color: rgb(var(--onbar)); padding: 13px 18px; font-size: 15px; max-width: 380px; border-left: 6px solid rgb(var(--book)); }
 .toast.success { border-color: rgb(var(--play)); }
 
@@ -163,4 +163,69 @@ details[open] > summary::after { content: '−'; }
   .side { width: 100%; overflow: visible; }
   .side.pcopen { position: fixed; inset: 0; z-index: 40; overflow-y: auto; }
 }
-@media (prefers-reduced-motion: no-preference) { .side.pcopen { animation: pcin .16s ease-out; } @keyframes pcin { from { transform: translateX(24px); opacity: .4; } } }
+
+/* Пиксели: кромка времени осыпается квадратами, как отделившийся пиксель в логотипе */
+@property --x { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+@property --p { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+.pc .px { position: absolute; top: 0; left: var(--x); width: 5cqw; height: 5cqw; pointer-events: none;
+  box-shadow: -5cqw 11cqw 0 0 rgb(var(--play)), -13cqw 31cqw 0 0 rgb(var(--play)), -33cqw 37cqw 0 0 rgb(var(--play)), -38cqw 66cqw 0 0 rgb(var(--play)), -61cqw 71cqw 0 0 rgb(var(--play)), -72cqw 92cqw 0 0 rgb(var(--play)), -92cqw 98cqw 0 0 rgb(var(--play)), -20cqw 10cqw 0 0 rgb(var(--plate)), -52cqw 36cqw 0 0 rgb(var(--plate)), -78cqw 70cqw 0 0 rgb(var(--plate)); }
+.pc.low .px, .pc.paused .px { display: none; }
+.gauge::after { content: ''; position: absolute; top: 0; left: calc(var(--p) + 29px); width: 6px; height: 6px; pointer-events: none;
+  box-shadow: -3px 15px 0 0 rgb(var(--play)), -9px 39px 0 0 rgb(var(--play)), -36px 42px 0 0 rgb(var(--play)), -45px 63px 0 0 rgb(var(--play)), -24px 12px 0 0 rgb(var(--well)), -51px 39px 0 0 rgb(var(--well)); }
+.gauge.low::after { box-shadow: -3px 15px 0 0 rgb(var(--warn)), -9px 39px 0 0 rgb(var(--warn)), -36px 42px 0 0 rgb(var(--warn)), -45px 63px 0 0 rgb(var(--warn)), -24px 12px 0 0 rgb(var(--well)), -51px 39px 0 0 rgb(var(--well)); }
+.login::before, .login::after { content: ''; position: absolute; top: 0; left: calc(46vw + 46vh); width: 1.6vmin; height: 1.6vmin; pointer-events: none; }
+.login::before { box-shadow: -1.6vmin 4.8vmin 0 0 rgb(var(--play)), -3.2vmin 12.8vmin 0 0 rgb(var(--play)), -11.2vmin 14.4vmin 0 0 rgb(var(--play)), -9.6vmin 25.6vmin 0 0 rgb(var(--play)), -19.2vmin 25.6vmin 0 0 rgb(var(--play)), -20.8vmin 33.6vmin 0 0 rgb(var(--play)), -30.4vmin 33.6vmin 0 0 rgb(var(--play)), -32vmin 41.6vmin 0 0 rgb(var(--play)), -33.6vmin 52.8vmin 0 0 rgb(var(--play)), -44.8vmin 51.2vmin 0 0 rgb(var(--play)), -48vmin 60.8vmin 0 0 rgb(var(--play)), -59.2vmin 62.4vmin 0 0 rgb(var(--play)), -62.4vmin 72vmin 0 0 rgb(var(--play)), -70.4vmin 76.8vmin 0 0 rgb(var(--play)), -9.6vmin 3.2vmin 0 0 rgb(var(--floor)), -20.8vmin 17.6vmin 0 0 rgb(var(--floor)), -35.2vmin 25.6vmin 0 0 rgb(var(--floor)), -43.2vmin 40vmin 0 0 rgb(var(--floor)), -56vmin 49.6vmin 0 0 rgb(var(--floor)), -67.2vmin 64vmin 0 0 rgb(var(--floor)); }
+.login::after { box-shadow: -1.6vmin 8vmin 0 0 rgb(var(--play)), -12.8vmin 16vmin 0 0 rgb(var(--play)), -19.2vmin 28.8vmin 0 0 rgb(var(--play)), -32vmin 35.2vmin 0 0 rgb(var(--play)), -41.6vmin 48vmin 0 0 rgb(var(--play)), -52.8vmin 62.4vmin 0 0 rgb(var(--play)), -68.8vmin 72vmin 0 0 rgb(var(--play)); }
+/* третий слой пикселей экрана входа: дальние, медленные */
+.login .lpx { position: absolute; top: 0; left: calc(46vw + 46vh); width: 1.6vmin; height: 1.6vmin; pointer-events: none; box-shadow: 2.2vmin 17.0vmin 0 0 rgb(var(--play)), -4.8vmin 20.8vmin 0 0 rgb(var(--play)), -2.5vmin 31.3vmin 0 0 rgb(var(--play)), -7.7vmin 36.5vmin 0 0 rgb(var(--play)), -12.7vmin 41.5vmin 0 0 rgb(var(--play)), -24.7vmin 40.7vmin 0 0 rgb(var(--play)), -30.5vmin 46.5vmin 0 0 rgb(var(--play)), -28.6vmin 57.4vmin 0 0 rgb(var(--play)), -27.9vmin 69.5vmin 0 0 rgb(var(--play) / .55), -44.7vmin 63.9vmin 0 0 rgb(var(--play)), -45.2vmin 74.0vmin 0 0 rgb(var(--play)), -51.4vmin 80.2vmin 0 0 rgb(var(--play)), -61.7vmin 77.7vmin 0 0 rgb(var(--play)), -68.1vmin 84.1vmin 0 0 rgb(var(--play)), -70.3vmin 89.5vmin 0 0 rgb(var(--play)), -74.5vmin 93.7vmin 0 0 rgb(var(--play)); }
+/* вспышка пикселей вокруг плашки, у которой сменилось состояние */
+
+@media (prefers-reduced-motion: no-preference) {
+  :root { --quint: cubic-bezier(.23, 1, .32, 1); --lin: cubic-bezier(.5, .5, .75, 1); }
+  /* движение шагами, как в пиксельной графике */
+  .pc { transition: --x .7s steps(7, end); }
+  .gauge { transition: --p .7s steps(7, end); }
+  .login::after { animation: shed 3.2s steps(4, end) infinite; }
+  .login::before { animation: blink 2.4s steps(1, end) infinite; }
+  .login .lpx { animation: drift 6.4s steps(8, end) infinite; }
+  .gauge::after { animation: shed2 2.4s steps(3, end) infinite; }
+  @keyframes shed { to { transform: translate(6.4vmin, 6.4vmin); opacity: 0; } }
+  @keyframes shed2 { to { transform: translate(9px, 9px); opacity: .2; } }
+  @keyframes blink { 50% { opacity: .55; } }
+  @keyframes drift { from { opacity: 0; } 20% { opacity: 1; } to { transform: translate(12.8vmin, 12.8vmin); opacity: 0; } }
+
+  /* появление, как окна в Omarchy: popin 87% по easeOutQuint */
+  @keyframes popin { from { transform: scale(.87); opacity: 0; } }
+  @keyframes fadein { from { opacity: 0; } }
+  @keyframes viewin { from { transform: translateY(10px); opacity: 0; } }
+  @keyframes slidein { from { transform: translateX(28px); opacity: 0; } }
+  .login form { animation: popin .5s var(--quint) .05s backwards; }
+  [id$="-modal"]:not(.hidden) { animation: fadein .2s var(--lin); }
+  [id$="-modal"]:not(.hidden) > * { animation: popin .42s var(--quint); }
+  #profile-dropdown:not(.hidden), #calls-popover:not(.hidden) { transform-origin: top right; animation: popin .32s var(--quint); }
+  .enter > *, #view-section.enter #section-content > * { animation: viewin .42s var(--quint) backwards; }
+  .enter .figs > div { animation: viewin .42s var(--quint) backwards; }
+  .enter .figs > div:nth-child(2) { animation-delay: 40ms; } .enter .figs > div:nth-child(3) { animation-delay: 80ms; }
+  .enter .figs > div:nth-child(4) { animation-delay: 120ms; } .enter .figs > div:nth-child(n+5) { animation-delay: 160ms; }
+  /* карта: плашки выскакивают волной по диагонали логотипа */
+  .enter .pc, .enter .slot { animation: popin .46s var(--quint) backwards; animation-delay: calc(var(--d, 0) * 28ms); }
+  .pc.flip { animation: popin .42s var(--quint); }
+  .pc.flip::before { content: ''; position: absolute !important; z-index: 2; left: 50%; top: 50%; width: 5cqw; height: 5cqw; pointer-events: none;
+    box-shadow: -30cqw -30cqw 0 rgb(var(--ink)), 30cqw -25cqw 0 rgb(var(--ink)), -25cqw 30cqw 0 rgb(var(--ink)), 25cqw 35cqw 0 rgb(var(--ink)), 0 -40cqw 0 rgb(var(--ink)), 40cqw 0 0 rgb(var(--ink));
+    animation: burst .5s steps(4, end) forwards; }
+  @keyframes burst { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+  /* выбранный раздел: пиксель выскакивает в углу */
+  .bar nav button { position: relative; }
+  .bar nav button.on::after { content: ''; position: absolute; top: 8px; right: 6px; width: 5px; height: 5px; background: rgb(var(--play)); animation: pix .24s steps(3, end); }
+  .btn.main { position: relative; }
+  .btn.main:hover::after { content: ''; position: absolute; top: -4px; right: -4px; width: 6px; height: 6px; background: rgb(var(--play)); animation: pix .18s steps(3, end); }
+  @keyframes pix { 0% { transform: scale(0); } 66% { transform: scale(1.6); } }
+  .side.pcopen { animation: slidein .4s var(--quint); }
+  .toast { position: relative; animation: slidein .42s var(--quint); }
+  .toast::after { content: ''; position: absolute; left: -12px; top: 0; width: 6px; height: 6px; background: rgb(var(--book)); animation: pix .3s steps(3, end) .1s backwards; }
+  .toast.success::after { background: rgb(var(--play)); }
+  /* смена темы: новая тема заливает экран по диагонали ступеньками */
+  ::view-transition-old(root) { animation: none; }
+  ::view-transition-new(root) { animation: wipe .56s steps(8, end); }
+  @keyframes wipe { from { clip-path: polygon(0 0, 0 0, 0 0); } to { clip-path: polygon(0 0, 200% 0, 0 200%); } }
+}

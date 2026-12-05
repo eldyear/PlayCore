@@ -1,0 +1,19 @@
+# Лаунчер на Linux, чтобы посмотреть интерфейс без виртуальной машины. Запуск: client/run-wine.sh
+FROM debian:trixie
+RUN apt-get update && apt-get install -y --no-install-recommends wine wine64 xvfb xserver-xephyr openbox xauth x11-utils imagemagick python3-fonttools ca-certificates procps && rm -rf /var/lib/apt/lists/*
+ENV WINEDEBUG=-all WINEPREFIX=/wp WINEARCH=win64
+COPY ClubShell/Assets/Commissioner-Regular.ttf /tmp/base.ttf
+# WPF падает, если в системе нет ни одного стандартного шрифта Windows: подставляем свой под их именами
+RUN printf '%s\n' \
+  'from fontTools.ttLib import TTFont' \
+  'for fam in ("Arial", "Segoe UI", "Tahoma", "Microsoft Sans Serif", "Times New Roman"):' \
+  '    t = TTFont("/tmp/base.ttf"); f = fam.replace(" ", "")' \
+  '    for n in t["name"].names:' \
+  '        if n.nameID in (1, 4): n.string = fam' \
+  '        if n.nameID == 6: n.string = f' \
+  '    t.save("/wp/drive_c/windows/Fonts/" + f + ".ttf")' > /tmp/f.py \
+ && (Xvfb :9 >/dev/null 2>&1 & sleep 2; export DISPLAY=:9; wineboot -i; wineserver -w; python3 /tmp/f.py; \
+  for f in "Arial" "Segoe UI" "Tahoma" "Microsoft Sans Serif" "Times New Roman"; do \
+    wine reg add 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts' /v "$f (TrueType)" /d "$(echo $f | tr -d ' ').ttf" /f; done; \
+  wine reg add 'HKCU\Software\Microsoft\Avalon.Graphics' /v DisableHWAcceleration /t REG_DWORD /d 1 /f; wineserver -w) \
+ && test -f /wp/drive_c/windows/Fonts/Arial.ttf && chmod -R a+rX /wp && rm -rf /tmp/.X9-lock /tmp/.X11-unix

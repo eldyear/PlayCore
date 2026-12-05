@@ -11,7 +11,8 @@
 
   <!-- ==================== ЭКРАН ВХОДА ==================== -->
   <div id="login-screen" class="login fixed inset-0 z-[100] flex items-center justify-center p-5">
-    <form onsubmit="doLogin(); return false;" class="w-full max-w-[380px] bg-vx-plate p-8">
+    <i class="lpx" aria-hidden="true"></i>
+    <form onsubmit="doLogin(); return false;" class="relative z-10 w-full max-w-[380px] bg-vx-plate p-8">
       <div class="bg-vx-bar px-5 py-4 -mx-8 -mt-8 mb-7"><img src="/wordmark.svg" alt="Vexel" class="h-5"></div>
       <label class="lbl" for="login-user">Логин</label>
       <input id="login-user" type="text" autocomplete="username" autofocus class="field mb-4">
@@ -552,12 +553,21 @@
     function toggleTheme() {
       const t = document.documentElement.dataset.theme === 'night' ? 'day' : 'night';
       try { localStorage.setItem('vexelTheme', t); } catch (e) {}
-      applyTheme(t);
+      // новая тема заливает экран по диагонали (View Transitions); где не поддерживается — сразу
+      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(() => applyTheme(t));
+      else applyTheme(t);
     }
 
     // =========================================================================
     // 3. ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК И ОБЩИЕ UI-КОНТРОЛЛЫ
     // =========================================================================
+    // Раздел появляется (анимация в CSS, класс .enter снимается, чтобы обновления данных не проигрывали её снова)
+    function enterView(id) {
+      const v = document.getElementById(id);
+      v.classList.remove('enter'); v.offsetWidth; v.classList.add('enter');
+      clearTimeout(v._enter); v._enter = setTimeout(() => v.classList.remove('enter'), 1400);
+    }
+
     function switchTab(tab) {
       if (!navGroups().some(g => g[1].some(t => t[0] === tab))) tab = 'map';
       state.activeTab = tab;
@@ -567,6 +577,7 @@
       show('view-map', tab === 'map');
       show('view-booking', tab === 'booking');
       show('view-section', tab !== 'map' && tab !== 'booking');
+      enterView(tab === 'map' ? 'view-map' : tab === 'booking' ? 'view-booking' : 'view-section');
       if (tab === 'map') { renderLegend(); renderClubMap(); updateEditModeUI(); refreshDrawer(); }
       else if (tab === 'booking') { renderTimeline(true); }
       else renderSection(tab);
@@ -650,13 +661,17 @@
     // Площадь заливки равна доле времени; граница идёт под 45°, как в логотипе
     const diagonal = p => (p <= .5 ? Math.sqrt(2 * p) : 2 - Math.sqrt(2 * (1 - p))) * 100;
 
+    // Где была заливка в прошлый раз: новая плашка начинает с этого места,
+    // поэтому заливка «дорастает» шагами только у тех, кому добавили время
+    const lastFill = {}, lastState = {};
     // Раз в секунду меняем только цифры и заливку, не перерисовывая карту
     function updateClocks() {
       state.pcs.forEach(pc => {
         if (pc.status !== 'active') return;
         const card = document.getElementById('card-' + pc.id);
         if (card) {
-          card.style.setProperty('--x', diagonal(share(pc)).toFixed(1) + '%');
+          lastFill[pc.id] = diagonal(share(pc)).toFixed(1) + '%';
+          card.style.setProperty('--x', lastFill[pc.id]);
           card.classList.toggle('low', isLow(pc));
         }
         document.querySelectorAll(`[data-clock="${pc.id}"]`).forEach(el => {
@@ -703,16 +718,28 @@
         const cls = [playing ? (pc.paused ? 'paused' : 'play') : { free: 'free', off: 'off', maintenance: 'service' }[pc.status] || 'off',
           !matchesStatusFilter(pc) || !matchesSearch(pc) ? 'dim' : '', state.selectedPcId === pc.id ? 'sel' : '', state.selectedPcs.includes(pc.id) ? 'picked' : ''].join(' ');
         const who = playing ? (pc.paused ? 'Пауза' : esc(pc.client || 'Гость')) : { free: 'Свободен', off: 'Выключен', maintenance: 'Сервис' }[pc.status] || '';
-        html += `<div id="card-${pc.id}" role="button" tabindex="0" aria-label="${esc(pc.hostName)}, ${who}" class="pc ${cls}" draggable="${edit}"
+        html += `<div id="card-${pc.id}" role="button" tabindex="0" aria-label="${esc(pc.hostName)}, ${who}" class="pc ${cls}" style="--d:${Math.floor(slot / state.gridCols) + slot % state.gridCols}" draggable="${edit}"
           ondragstart="onPcDragStart(event, '${pc.id}')" ondragend="onPcDragEnd(event)" ${drop}
           onclick="onPcCardClick(event, '${pc.id}')" onkeydown="if (event.key === 'Enter') onPcCardClick(event, '${pc.id}')">
-          ${playing ? '<div class="fill"></div>' : ''}
+          ${playing ? '<div class="fill"></div><i class="px"></i>' : ''}
           <div class="name num ${pc.short.length > 3 ? 'long' : ''}">${esc(pc.short)}</div>
           ${next ? `<div class="soon" title="Бронь: ${esc(next.client)}">${fmtClock(next.startAt)}</div>` : pc.tag ? `<div class="tag">${esc(pc.tag)}</div>` : ''}
           <div>${playing ? `<div class="time num" data-clock="${pc.id}"></div>` : ''}${pc.alert === 'no_shell' ? '<div class="alarm">без киоска</div>' : `<div class="who">${who}</div>`}</div>
         </div>`;
       }
-      if (html !== _mapHtml) { _mapHtml = html; grid.innerHTML = html; }
+      if (html !== _mapHtml) {
+        _mapHtml = html;
+        grid.innerHTML = html;
+        state.pcs.forEach(pc => {
+          const c = document.getElementById('card-' + pc.id); if (!c) return;
+          c.style.setProperty('--x', lastFill[pc.id] || '0%');
+          // плашка сменила состояние (сел клиент, сеанс закончился…) — подпрыгивает и рассыпает пиксели
+          const st = pc.status + (pc.paused ? 'p' : '');
+          if (lastState[pc.id] && lastState[pc.id] !== st) c.classList.add('flip');
+          lastState[pc.id] = st;
+        });
+        grid.offsetWidth; // зафиксировать старт, иначе переход не сработает
+      }
       updateClocks();
     }
 
@@ -850,6 +877,7 @@
         </div>`;
       document.getElementById('pc-drawer').classList.add('pcopen');
       drawerSnapshot = drawerKey(pc);
+      document.getElementById('pc-drawer').offsetWidth; // шкала заполняется шагами при открытии
       updateClocks();
     }
     const drawerKey = pc => JSON.stringify([pc.status, pc.paused, pc.open, pc.client, pc.comment, pc.disks, pc.cpu, getPcBookings(pc.id).map(b => b.id + b.labelTime)]);
@@ -1926,13 +1954,15 @@
       const local = ['localhost', '127.0.0.1'].includes(location.hostname);
       openInfoModal('Подключить «' + esc(name) + '»', `<p>Положите файл <b>agent.json</b> в папку лаунчера на этом компьютере. Токен показывается один раз.</p>`
         + fi('agent-url', 'Адрес сервера в сети клуба', local ? '' : location.origin, { placeholder: 'http://192.168.1.10:8080' })
-        + fi('agent-pass', 'Аварийный пароль выхода (необязательно)', '')
+        + fi('agent-pass', 'Аварийный пароль выхода из лаунчера', '', { placeholder: 'не меньше 6 символов' }) + `<p class="text-sm text-vx-ink2 -mt-2 mb-4">Нужен, чтобы выйти в Windows, когда нет связи с сервером. Без него лаунчер не установится.</p>`
         + `<button type="button" id="agent-dl" class="btn main w-full">Скачать agent.json</button><div class="text-sm text-vx-ink2 break-all">Токен: <span style="user-select:all">${esc(token)}</span></div>`);
       document.getElementById('section-modal-title').textContent = 'Подключить «' + name + '»';
       document.getElementById('agent-dl').onclick = () => {
         const url = document.getElementById('agent-url').value.trim().replace(/\/$/, '');
         if (!/^https?:\/\/.+/.test(url)) { showToast('Укажите адрес сервера, например http://192.168.1.10:8080'); return; }
-        const cfg = { server_url: url, pc_id: id, pc_token: token, poll_seconds: 2, low_threshold_minutes: 10, games_folder: '', games: [], exclude_games: [], nvidia_command: '', local_admin_password: document.getElementById('agent-pass').value };
+        const pass = document.getElementById('agent-pass').value;
+        if (pass.trim().length < 6 || /^CHANGE_ME/.test(pass)) { showToast('Задайте аварийный пароль, не меньше 6 символов'); return; }
+        const cfg = { server_url: url, pc_id: id, pc_token: token, poll_seconds: 2, low_threshold_minutes: 10, games_folder: '', games: [], exclude_games: [], nvidia_command: '', local_admin_password: pass };
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' }));
         a.download = 'agent.json';

@@ -28,6 +28,7 @@ public static class Toast
         _window.Top = 16;
         _window.Topmost = false;
         _window.Topmost = true; // снова поверх игры
+        Motion.Slide((UIElement)_window.Content, 48, 0, ms: 420); // въезжает справа, как уведомления в Omarchy
         _timer.Stop();
         _timer.Interval = TimeSpan.FromSeconds(seconds);
         _timer.Start();
@@ -44,7 +45,8 @@ public static class Toast
             ShowInTaskbar = false, ShowActivated = false, Topmost = true, SizeToContent = SizeToContent.WidthAndHeight,
             Content = new Border
             {
-                Padding = new Thickness(20, 14, 20, 14), Background = Res("Plate"), Child = _text
+                Padding = new Thickness(20, 14, 20, 14), Background = Res("Plate"), Child = _text,
+                BorderBrush = Res("Play"), BorderThickness = new Thickness(6, 0, 0, 0)
             }
         };
         _window.SourceInitialized += (s, e) =>

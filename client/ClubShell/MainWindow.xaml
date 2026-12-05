@@ -16,17 +16,17 @@
 
         <!-- ===== Экран блокировки ===== -->
         <Grid x:Name="LockView" Visibility="Collapsed">
-            <local:TimeFill x:Name="LockFill" Share="0.5" Fill="{StaticResource Play}"/>
+            <local:TimeFill x:Name="LockFill" Share="0.36" Fill="{StaticResource Play}" Hole="{StaticResource Floor}" Pixel="20" Animate="True"/>
 
-            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="64,48,0,0">
-                <Viewbox MaxWidth="620" Height="250" HorizontalAlignment="Left" Stretch="Uniform">
+            <StackPanel x:Name="LockText" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="64,48,0,0">
+                <Viewbox MaxWidth="520" Height="200" HorizontalAlignment="Left" Stretch="Uniform">
                     <TextBlock x:Name="LockCode" FontFamily="{StaticResource NumFont}" FontSize="200" Foreground="{StaticResource Ink}"/>
                 </Viewbox>
                 <TextBlock x:Name="LockTitle" FontSize="34" FontWeight="Bold" Foreground="{StaticResource Ink}" Margin="4,0,0,0"/>
                 <TextBlock x:Name="LockHint" FontSize="19" Foreground="{StaticResource Ink}" TextWrapping="Wrap" MaxWidth="400" HorizontalAlignment="Left" Margin="4,6,0,0"/>
             </StackPanel>
 
-            <Border x:Name="LoginPanel" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,110,0" Width="400" Background="{StaticResource Plate}">
+            <Border x:Name="LoginPanel" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,110,0" Width="400" Background="{StaticResource Plate}" local:Motion.Pop="0.87" local:Motion.Delay="90">
                 <StackPanel>
                     <Border Background="{StaticResource Bar}" Padding="32,20"><Rectangle Width="150" Height="24" Fill="{StaticResource LogoBrush}" HorizontalAlignment="Left"/></Border>
                     <StackPanel Margin="32,14,32,32">
@@ -52,7 +52,7 @@
             <!-- Время, счёт, действия -->
             <DockPanel Grid.Column="0" Background="{StaticResource Bar}">
                 <Grid DockPanel.Dock="Top" Height="340" Background="{StaticResource Plate}">
-                    <local:TimeFill x:Name="TimePlate" Fill="{StaticResource Play}"/>
+                    <local:TimeFill x:Name="TimePlate" Fill="{StaticResource Play}" Hole="{StaticResource Plate}" Pixel="10" Animate="True"/>
                     <TextBlock x:Name="SidebarTitle" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" VerticalAlignment="Top" Margin="24,22"/>
                     <StackPanel VerticalAlignment="Bottom" Margin="24,20">
                         <Viewbox Height="92" MaxWidth="292" HorizontalAlignment="Left" Stretch="Uniform">
@@ -119,14 +119,17 @@
             </DockPanel>
 
             <!-- Запуск игры -->
-            <Border x:Name="LoadingOverlay" Grid.ColumnSpan="2" Visibility="Collapsed" Background="{StaticResource Shade}">
-                <TextBlock x:Name="LoadingText" FontSize="34" FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="40"/>
+            <Border x:Name="LoadingOverlay" local:Motion.Pop="1" Grid.ColumnSpan="2" Visibility="Collapsed" Background="{StaticResource Shade}">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="40" local:Motion.Pop="0.87">
+                    <local:PixelLoader Fill="{StaticResource Play}" HorizontalAlignment="Left" Margin="0,0,0,24"/>
+                    <TextBlock x:Name="LoadingText" FontSize="34" FontWeight="Bold" TextWrapping="Wrap"/>
+                </StackPanel>
             </Border>
         </Grid>
 
         <!-- ===== Регистрация клиента ===== -->
-        <Border x:Name="RegisterView" Visibility="Collapsed" Background="{StaticResource Shade}">
-            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="420" Background="{StaticResource Plate}" Padding="32,28">
+        <Border x:Name="RegisterView" local:Motion.Pop="1" Visibility="Collapsed" Background="{StaticResource Shade}">
+            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="420" Background="{StaticResource Plate}" Padding="32,28" local:Motion.Pop="0.87">
                 <StackPanel>
                     <TextBlock Text="Новый аккаунт" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Ink}"/>
                     <TextBlock Text="Имя или ник" Style="{StaticResource Label}"/>
@@ -145,8 +148,8 @@
         </Border>
 
         <!-- ===== Магазин ===== -->
-        <Border x:Name="MenuView" Visibility="Collapsed" Background="{StaticResource Shade}">
-            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource Plate}" Width="520" MaxHeight="680" Padding="32,28">
+        <Border x:Name="MenuView" local:Motion.Pop="1" Visibility="Collapsed" Background="{StaticResource Shade}">
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource Plate}" Width="520" MaxHeight="680" Padding="32,28" local:Motion.Pop="0.87">
                 <DockPanel>
                     <TextBlock x:Name="MenuTitle" DockPanel.Dock="Top" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Ink}" Margin="0,0,0,12"/>
                     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,20,0,0">
@@ -166,21 +169,24 @@
 
         <!-- ===== Ввод пароля (выход в Windows) ===== -->
         <Grid x:Name="PasswordView" Visibility="Collapsed" Background="{StaticResource Bar}" MouseDown="PasswordView_MouseDown">
-            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="400" Background="{StaticResource Plate}" Padding="32,28" MouseDown="PasswordForm_MouseDown">
+            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="400" Background="{StaticResource Plate}" Padding="32,28" MouseDown="PasswordForm_MouseDown" local:Motion.Pop="0.87">
                 <StackPanel>
                     <TextBlock Text="Выход в Windows" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Ink}"/>
                     <TextBlock Text="Пароль администратора" Style="{StaticResource Label}"/>
                     <PasswordBox x:Name="PasswordBox" KeyDown="PasswordBox_KeyDown"/>
                     <TextBlock x:Name="PasswordError" FontSize="15" Foreground="{StaticResource Bad}" Margin="0,8" MinHeight="20" TextWrapping="Wrap"/>
                     <Button Content="Выйти в Windows" Click="OkButton_Click" Style="{StaticResource MainButton}"/>
-                    <TextBlock Text="Esc: вернуться" FontSize="14" Foreground="{StaticResource InkDim}" Margin="0,14,0,0"/>
+                    <DockPanel Margin="0,14,0,0">
+                        <Button x:Name="PwLangBtn" DockPanel.Dock="Right" Click="LangBtn_Click" Style="{StaticResource SoftButton}" Height="32" FontSize="14" Padding="12,0" ToolTip="Переключить раскладку"/>
+                        <TextBlock Text="Esc: вернуться" FontSize="14" Foreground="{StaticResource InkDim}" VerticalAlignment="Center"/>
+                    </DockPanel>
                 </StackPanel>
             </Border>
         </Grid>
 
         <!-- ===== Alt+Tab ===== -->
-        <Border x:Name="AltTabOverlay" Visibility="Collapsed" Background="{StaticResource Shade}">
-            <ItemsControl x:Name="AltTabList" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40">
+        <Border x:Name="AltTabOverlay" local:Motion.Pop="1" Visibility="Collapsed" Background="{StaticResource Shade}">
+            <ItemsControl x:Name="AltTabList" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" local:Motion.Pop="0.87">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
@@ -206,8 +212,8 @@
         </Border>
 
         <!-- ===== Сообщение от администратора ===== -->
-        <Border x:Name="MessageOverlay" Visibility="Collapsed" Background="{StaticResource Shade}">
-            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource Plate}" Padding="36,30" Width="560">
+        <Border x:Name="MessageOverlay" local:Motion.Pop="1" Visibility="Collapsed" Background="{StaticResource Shade}">
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource Plate}" Padding="36,30" Width="560" local:Motion.Pop="0.87">
                 <StackPanel>
                     <TextBlock Text="Администратор пишет" FontSize="16" Foreground="{StaticResource InkDim}"/>
                     <TextBlock x:Name="MessageText" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Ink}" TextWrapping="Wrap" Margin="0,8,0,26"/>

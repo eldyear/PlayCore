@@ -164,6 +164,8 @@ public partial class MainWindow : Window
             Log.Write("запуск агента...");
             StartTimer(); // первым делом: таймер подаёт сторожу признак жизни
             _kiosk = IsShellReplaced();
+            // без Проводника автозагрузка Windows не выполняется (Tailscale и т. п.) — запускаем её сами
+            if (_kiosk) _ = Task.Run(Autostart.RunOnce);
             _cfg = AgentConfig.Load(ConfigPath());
             Log.Write("конфиг: " + ConfigPath() +
                       " | сервер=" + (_cfg.ServerUrl ?? "") +
@@ -175,6 +177,7 @@ public partial class MainWindow : Window
             LoadGames();
             _cts = new CancellationTokenSource();
             UpdateLangLabel();
+            InputLanguageManager.Current.InputLanguageChanged += (s, a) => UpdateLangLabel(); // Alt+Shift, Win+Пробел
             UpdateNetStatus();
             UpdateVolumeSlider();
             _ = LoadBackgroundAsync();
@@ -247,6 +250,7 @@ public partial class MainWindow : Window
             LangBtn.Content = LangCode(CurrentLayoutId());
         }
         catch { LangBtn.Content = "RU"; }
+        PwLangBtn.Content = "Раскладка: " + LangBtn.Content;
     }
 
     private static string CurrentLayoutId()
@@ -290,6 +294,7 @@ public partial class MainWindow : Window
             idx = (idx + 1) % list.Length;
             ActivateKeyboardLayout(list[idx], KLF_ACTIVATE);
             UpdateLangLabel();
+            if (_pwMode) PasswordBox.Focus();
         }
         catch { }
     }
@@ -934,6 +939,24 @@ public partial class MainWindow : Window
         LauncherView.Visibility = Visibility.Collapsed;
         PasswordView.Visibility = Visibility.Collapsed;
         ShowLockText(_status.PcName, "Нет связи с сервером", "Позовите администратора. Компьютер подключится сам, когда связь вернётся.", "Warn");
+        EnterLock();
+    }
+
+    /// <summary>Экран блокировки появляется: заливка вырастает из угла, текст въезжает слева.</summary>
+    private void EnterLock()
+    {
+        LockFill.Grow();
+        Motion.Slide(LockText, -48, 0, delay: 60);
+    }
+
+    /// <summary>Лаунчер появляется: колонка времени въезжает, плитки игр выскакивают волной.</summary>
+    private void EnterLauncher()
+    {
+        Motion.Pop(LauncherView, 0.96, ms: 360);
+        GamesList.UpdateLayout();
+        for (var i = 0; i < GamesList.Items.Count && i < 30; i++)
+            Motion.Pop(GamesList.ItemContainerGenerator.ContainerFromIndex(i) as UIElement, 0.87, 80 + i * 35);
+        TimePlate.Grow();
     }
 
     private void RenderLock()
@@ -944,6 +967,7 @@ public partial class MainWindow : Window
         PasswordView.Visibility = Visibility.Collapsed;
         MenuView.Visibility = Visibility.Collapsed;
         ShowLockStatus();
+        EnterLock();
         LockLoginBox.Text = "";
         LockPasswordBox.Password = "";
     }
@@ -951,17 +975,18 @@ public partial class MainWindow : Window
     private void ShowLockStatus()
     {
         if (_status.Paused) ShowLockText(_status.PcName, "Сеанс на паузе", "Время не идёт. Продолжить можно у администратора.", "Play");
-        else ShowLockText(_status.PcName, "Свободен", "Войдите в аккаунт или попросите администратора включить время.", "Play");
-        LoginPanel.Visibility = _status.Paused ? Visibility.Collapsed : Visibility.Visible;
+        else ShowLockText(_status.PcName, "Свободен", "Войдите в аккаунт или попросите администратора включить время.", "Play", login: true);
     }
 
-    private void ShowLockText(string big, string title, string hint, string fill)
+    // видимость формы входа меняем одним присваиванием: скрыть-и-показать при каждом опросе сервера
+    // заново проигрывало бы её появление
+    private void ShowLockText(string big, string title, string hint, string fill, bool login = false)
     {
         LockCode.Text = string.IsNullOrEmpty(big) ? Environment.MachineName : big;
         LockTitle.Text = title;
         LockHint.Text = hint;
         LockFill.Fill = (Brush)FindResource(fill);
-        LoginPanel.Visibility = Visibility.Collapsed;
+        LoginPanel.Visibility = login ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RenderLauncher()
@@ -971,6 +996,8 @@ public partial class MainWindow : Window
         LauncherView.Visibility = Visibility.Visible;
         PasswordView.Visibility = Visibility.Collapsed;
         FooterInfo.Text = _status.PcName;
+        UpdateTimePlate(); // иначе до следующего тика таймера висит время прошлого сеанса
+        EnterLauncher();
     }
 
     private void RenderPassword()
@@ -994,10 +1021,13 @@ public partial class MainWindow : Window
         }
     }
 
+    private const string OfflineError = "Нет связи с сервером", WrongPasswordError = "Неверный логин или пароль";
+
     private void OpenPassword()
     {
         _pwMode = true;
-        PasswordError.Text = "";
+        UpdateLangLabel();
+        PasswordError.Text = _online ? "" : "Нет связи с сервером: введите аварийный пароль";
         PasswordBox.Clear();
         SetScreen(Screen.Password);
         PasswordBox.Focus();
@@ -1041,10 +1071,20 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 2) проверка на сервере
+        // 2) проверка на сервере; верный пароль запоминаем (хешем), чтобы потом выйти и без связи
         var error = await _client.ExitAuthAsync(pass);
-        if (error == null) EnterMaintenance();
-        else PasswordError.Text = error;
+        if (error == null) { _ = Task.Run(() => ExitKeyCache.Remember(pass)); EnterMaintenance(); return; }
+        if (error == OfflineError)
+        {
+            // 3) сервера нет — подходит пароль администратора, которым уже выходили на этом ПК
+            if (await Task.Run(() => ExitKeyCache.Matches(pass))) { EnterMaintenance(); return; }
+            PasswordError.Text = string.IsNullOrEmpty(_cfg.LocalAdminPassword)
+                ? "Нет связи с сервером, а аварийный пароль в agent.json не задан"
+                : "Нет связи с сервером. Подойдёт аварийный пароль из agent.json";
+            return;
+        }
+        if (error == WrongPasswordError && await Task.Run(() => ExitKeyCache.Matches(pass))) ExitKeyCache.Forget(); // пароль сменили в панели
+        PasswordError.Text = error;
     }
 
     /// <summary>Выход в обычный Windows. Обратно: Ctrl+Shift+F12 или «Вернуть киоск» в админке.</summary>
@@ -1146,7 +1186,7 @@ public partial class MainWindow : Window
 
     private void NvidiaBtn_Click(object sender, RoutedEventArgs e)
     {
-        // 1) явная команда из agent.json (если задана) — через cmd /c, чтобы работали аргументы и «shell:»
+        // 1) явная команда из agent.json (если задана): cmd /c, а «shell:AppsFolder\…» — как приложение Магазина
         if (!string.IsNullOrEmpty(_cfg?.NvidiaCommand) && TryLaunchCommand(_cfg.NvidiaCommand))
             return;
 
@@ -1161,13 +1201,24 @@ public partial class MainWindow : Window
         if (TryLaunch(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
             "nvcplui.exe"))) return;
 
+        // 5) версия из Microsoft Store (DCH-драйверы): exe в WindowsApps напрямую не запускается,
+        //    приложение активируется по AppUserModelID
+        if (StoreApp.Launch("NVIDIACorp.NVIDIAControlPanel")) return;
+
         // Панель NVIDIA не найдена автоматически — используйте nvidia_command в agent.json
         Log.Write("NVIDIA: панель не найдена. Задайте nvidia_command в agent.json");
+        ShowToast("Панель NVIDIA не найдена на этом компьютере");
     }
 
-    // Запуск произвольной команды с аргументами (через cmd /c поддерживает «shell:», start, пути с пробелами).
+    // Запуск произвольной команды с аргументами (через cmd /c: start, пути с пробелами).
     private static bool TryLaunchCommand(string command)
     {
+        // «shell:AppsFolder\…!App» — приложение из Магазина; cmd такое не понимает
+        if (command.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        {
+            var id = command.Contains('\\') ? command[(command.LastIndexOf('\\') + 1)..] : "";
+            return (id.Contains('!') && StoreApp.Activate(id)) || TryLaunch("explorer.exe", command);
+        }
         try
         {
             var psi = new ProcessStartInfo("cmd.exe", "/c " + command)

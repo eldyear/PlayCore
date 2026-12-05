@@ -59,6 +59,24 @@ public static class Installer
     public static void Install(string shellExe)
     {
         if (!RequireAdmin()) return;
+
+        // без аварийного пароля из киоска не выйти, пока нет связи с сервером, — не ставим
+        var cfgPath = Path.Combine(Path.GetDirectoryName(shellExe) ?? AppContext.BaseDirectory, "agent.json");
+        if (!File.Exists(cfgPath))
+        {
+            MessageBox.Show("Рядом с ClubShell.exe нет agent.json. Скачайте его в панели: Компьютеры → «Подключить».",
+                "Vexel — установка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(Club.Core.AgentConfig.Load(cfgPath).LocalAdminPassword))
+        {
+            MessageBox.Show("В agent.json не задан аварийный пароль (local_admin_password).\n\n" +
+                "Без него из лаунчера не выйти, пока нет связи с сервером. Впишите пароль в файл " +
+                "(не начинающийся с CHANGE_ME) и запустите установку снова.",
+                "Vexel — установка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         using var user = KioskUser(out var userName);
         var serviceExe = Path.Combine(AppContext.BaseDirectory, "ClubAgent.Service.exe");
         var messages = new List<string>();

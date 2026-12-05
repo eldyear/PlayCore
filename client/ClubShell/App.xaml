@@ -101,7 +101,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Grid Background="{StaticResource Raised}" ClipToBounds="True">
+                        <Grid x:Name="root" Background="{StaticResource Raised}" ClipToBounds="True" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
                             <Image Source="{Binding Icon}" Width="64" Height="64" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16" RenderOptions.BitmapScalingMode="HighQuality"/>
                             <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Light}" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="16"/>
                             <Image Source="{Binding Cover}" Stretch="UniformToFill"/>
@@ -109,14 +110,39 @@
                                 <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis"/>
                             </Border>
                             <Border x:Name="ring" BorderBrush="{StaticResource Plate}" BorderThickness="4" Visibility="Collapsed"/>
+                            <!-- пиксель из логотипа в углу выбранной игры -->
+                            <Rectangle x:Name="pixel" Width="16" Height="16" Fill="{StaticResource Play}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0" Visibility="Collapsed" RenderTransformOrigin="0,1">
+                                <Rectangle.RenderTransform><ScaleTransform/></Rectangle.RenderTransform>
+                            </Rectangle>
                         </Grid>
                         <ControlTemplate.Triggers>
+                            <!-- наведение: плитка чуть подрастает (easeOutQuint, как окна в Omarchy), пиксель выскакивает из угла -->
                             <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="root" Storyboard.TargetProperty="RenderTransform.ScaleX"><SplineDoubleKeyFrame KeyTime="0:0:0.32" Value="1.035" KeySpline="0.23,1 0.32,1"/></DoubleAnimationUsingKeyFrames>
+                                            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="root" Storyboard.TargetProperty="RenderTransform.ScaleY"><SplineDoubleKeyFrame KeyTime="0:0:0.32" Value="1.035" KeySpline="0.23,1 0.32,1"/></DoubleAnimationUsingKeyFrames>
+                                            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="pixel" Storyboard.TargetProperty="RenderTransform.ScaleX"><DiscreteDoubleKeyFrame KeyTime="0" Value="0"/><DiscreteDoubleKeyFrame KeyTime="0:0:0.06" Value="0.5"/><DiscreteDoubleKeyFrame KeyTime="0:0:0.12" Value="1.5"/><DiscreteDoubleKeyFrame KeyTime="0:0:0.18" Value="1"/></DoubleAnimationUsingKeyFrames>
+                                            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="pixel" Storyboard.TargetProperty="RenderTransform.ScaleY"><DiscreteDoubleKeyFrame KeyTime="0" Value="0"/><DiscreteDoubleKeyFrame KeyTime="0:0:0.06" Value="0.5"/><DiscreteDoubleKeyFrame KeyTime="0:0:0.12" Value="1.5"/><DiscreteDoubleKeyFrame KeyTime="0:0:0.18" Value="1"/></DoubleAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="root" Storyboard.TargetProperty="RenderTransform.ScaleX"><SplineDoubleKeyFrame KeyTime="0:0:0.24" Value="1" KeySpline="0.23,1 0.32,1"/></DoubleAnimationUsingKeyFrames>
+                                            <DoubleAnimationUsingKeyFrames Storyboard.TargetName="root" Storyboard.TargetProperty="RenderTransform.ScaleY"><SplineDoubleKeyFrame KeyTime="0:0:0.24" Value="1" KeySpline="0.23,1 0.32,1"/></DoubleAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                                 <Setter TargetName="ring" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="pixel" Property="Visibility" Value="Visible"/>
                                 <Setter TargetName="nameBar" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="ring" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="pixel" Property="Visibility" Value="Visible"/>
                                 <Setter TargetName="nameBar" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <DataTrigger Binding="{Binding Cover}" Value="{x:Null}"><Setter TargetName="nameBar" Property="Visibility" Value="Collapsed"/></DataTrigger>
