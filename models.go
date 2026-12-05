@@ -281,9 +281,10 @@ type Settings struct {
 	Walls              []int64          `json:"walls"`     // карта зала: ячейки-стены
 	// брони: за сколько минут до начала держать ПК; через сколько минут неявки снимать (0 — не снимать);
 	// возвращать ли предоплату на баланс при неявке
-	BookingHoldMinutes   int64 `json:"booking_hold_minutes"`
-	BookingNoShowMinutes int64 `json:"booking_noshow_minutes"`
-	BookingNoShowRefund  bool  `json:"booking_noshow_refund"`
+	BookingHoldMinutes   int64   `json:"booking_hold_minutes"`
+	BookingNoShowMinutes int64   `json:"booking_noshow_minutes"`
+	BookingNoShowMode    string  `json:"booking_noshow_mode"` // keep | refund | fee
+	BookingNoShowFee     float64 `json:"booking_noshow_fee"`  // плата за неявку, сом (для fee)
 }
 
 // DurationPreset — кнопка быстрого выбора времени в групповом запуске.

@@ -721,7 +721,7 @@
       if (!state.pcs.length) {
         _mapHtml = '';
         grid.style.gridTemplateColumns = '1fr';
-        grid.innerHTML = `<div class="max-w-md py-10"><div class="text-2xl font-semibold mb-2">В зале пока нет компьютеров</div><p class="text-vx-ink2 mb-5">Добавьте первый: панель выдаст готовый файл настроек для лаунчера.</p>${isAdminPlus() ? '<button onclick="addPc()" class="btn main">Добавить компьютер</button>' : ''}</div>`;
+        grid.innerHTML = `<div class="max-w-md py-10"><div class="text-2xl font-semibold mb-2">В зале пока нет компьютеров</div><p class="text-vx-ink2 mb-5">Добавьте их в разделе «Компьютеры»: панель выдаст готовый файл настроек для лаунчера.</p>${isAdminPlus() ? `<button onclick="switchTab('pcs')" class="btn main">Перейти к компьютерам</button>` : ''}</div>`;
         return;
       }
       const edit = canEditLayout();
@@ -730,7 +730,6 @@
       grid.style.gridTemplateColumns = `repeat(${state.gridCols}, minmax(74px, 132px))`;
       const bySlot = {};
       state.pcs.forEach(pc => { bySlot[pc.gridPos] = pc; });
-      const addSlot = !edit && isAdminPlus() && state.pcs.length < 4 ? last + 1 : -1;
       const now = Date.now() / 1000;
 
       let html = '';
@@ -739,8 +738,7 @@
         const drop = `ondragover="onSlotDragOver(event)" ondragleave="onSlotDragLeave(event)" ondrop="onSlotDrop(event, ${slot})"`;
         if (!pc) {
           const wall = state.walls.includes(slot);
-          if (slot === addSlot && !wall) html += `<button onclick="addPc()" class="slot add"><b>+</b>Добавить компьютер</button>`;
-          else html += `<div class="slot ${wall ? 'wall' : ''} ${edit ? 'edit' : ''} ${state.wallMode ? 'draw' : ''}" ${state.wallMode ? `onclick="toggleWall(${slot})"` : ''} ${wall ? '' : drop}></div>`;
+          html += `<div class="slot ${wall ? 'wall' : ''} ${edit ? 'edit' : ''} ${state.wallMode ? 'draw' : ''}" ${state.wallMode ? `onclick="toggleWall(${slot})"` : ''} ${wall ? '' : drop}>${wall ? wallArms(slot) : ''}</div>`;
           continue;
         }
         const next = getPcBookings(pc.id).filter(b => b.startAt > now && b.startAt - now < 3 * 3600).sort((a, b) => a.startAt - b.startAt)[0];
@@ -1470,8 +1468,9 @@
       cache.settings = st;
       $('booking-account-select').innerHTML = '<option value="0">Гость (без аккаунта)</option>'
         + cache.clients.map(c => `<option value="${c.id}">${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''} · баланс ${money(c.balance)}</option>`).join('');
+      const noshow = { refund: 'предоплата вернётся на баланс', fee: `плата за неявку ${money(st.booking_noshow_fee)} сом, остальное на баланс` }[st.booking_noshow_mode] || 'предоплата остаётся клубу';
       $('booking-rules').textContent = `ПК держится за ${st.booking_hold_minutes ?? 15} мин до начала`
-        + (st.booking_noshow_minutes > 0 ? `, бронь снимается через ${st.booking_noshow_minutes} мин неявки` + (st.booking_noshow_refund ? ' (предоплата — на баланс).' : ' (предоплата остаётся клубу).') : '.');
+        + (st.booking_noshow_minutes > 0 ? `, бронь снимается через ${st.booking_noshow_minutes} мин неявки (${noshow}).` : '.');
       $('booking-prepay-input').value = '';
       $('booking-prepay-method').value = 'cash';
       const b = bookingId ? state.bookings.find(item => item.id === bookingId) : null;
@@ -2123,6 +2122,12 @@
         + ft('notes', 'Заметки', p?.notes)
         + `<div class="text-xs text-vx-ink2">Процессор, память, видеокарта и диски передаются агентом автоматически.</div>`;
     }
+    // стена — тонкая линия: из центра клетки тянется к соседним стенам
+    function wallArms(slot) {
+      const cols = state.gridCols, w = new Set(state.walls), col = slot % cols;
+      const arms = [['n', w.has(slot - cols)], ['s', w.has(slot + cols)], ['w', col > 0 && w.has(slot - 1)], ['e', col < cols - 1 && w.has(slot + 1)]];
+      return '<i class="c"></i>' + arms.filter(a => a[1]).map(a => `<i class="${a[0]}"></i>`).join('');
+    }
     async function addPc() {
       if (!cache.zones.length) await loadZones().catch(() => {});
       openSectionModal('Новый компьютер', pcForm(),
@@ -2183,7 +2188,8 @@
           ${card('Брони',
             fi('booking_hold_minutes', 'Держать ПК до начала брони, мин', s.booking_hold_minutes, { type: 'number', int: true })
             + fi('booking_noshow_minutes', 'Снимать бронь, если не пришёл, через мин (0 — не снимать)', s.booking_noshow_minutes, { type: 'number', int: true })
-            + fc('booking_noshow_refund', 'При неявке возвращать предоплату на баланс', s.booking_noshow_refund))}
+            + fs('booking_noshow_mode', 'Предоплата, если клиент не пришёл', [{ v: 'keep', l: 'Остаётся клубу' }, { v: 'refund', l: 'Вся возвращается на баланс' }, { v: 'fee', l: 'Удержать плату за неявку, остальное — на баланс' }], s.booking_noshow_mode || 'keep')
+            + `<div id="noshow-fee-wrap" class="${s.booking_noshow_mode === 'fee' ? '' : 'hidden'}">${fi('booking_noshow_fee', 'Плата за неявку, сом', s.booking_noshow_fee, { type: 'number' })}</div>`)}
           ${card('Быстрые кнопки времени (формат: название|минуты)',
             ft('duration_presets', 'Например:\n1 час|60\n2 часа|120', presets))}
           ${card('Telegram-уведомления',
@@ -2194,6 +2200,7 @@
             + `<button type="button" onclick="testTelegram()" class="btn">Отправить тестовое сообщение</button>`)}
           <button onclick="saveSettings()" class="btn main">Сохранить настройки</button>
         </div>`;
+      document.getElementById('booking_noshow_mode').onchange = e => document.getElementById('noshow-fee-wrap').classList.toggle('hidden', e.target.value !== 'fee');
     }
     function coversHtml(covers) {
       return `<div class="grid grid-cols-3 gap-2">
@@ -2258,9 +2265,11 @@
         notify_low_minutes: parseInt(g('notify_low_minutes'), 10) || 0,
         booking_hold_minutes: parseInt(g('booking_hold_minutes'), 10) || 0,
         booking_noshow_minutes: parseInt(g('booking_noshow_minutes'), 10) || 0,
-        booking_noshow_refund: gb('booking_noshow_refund'),
+        booking_noshow_mode: g('booking_noshow_mode') || 'keep',
+        booking_noshow_fee: parseFloat(g('booking_noshow_fee')) || 0,
         duration_presets
       }) });
+      cache.settings = null;
       showToast('Настройки сохранены', 'success');
     }
 

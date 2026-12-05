@@ -100,15 +100,29 @@ func TestBookingNoShow(t *testing.T) {
 	now := nowUnix()
 	id := e.book(M{"client_id": c, "start_at": now - 25*60, "end_at": now + 3600, "prepay": 50, "prepay_method": "balance"})
 	tickBookings()
-	if s, p := bookingStatus(id); s != "noshow" || p != 50 {
+	if s, p := bookingStatus(id); s != "noshow" || p != 0 {
 		t.Fatalf("неявка: %s %v", s, p)
 	}
 	e.eq("предоплата осталась клубу", e.balance(c), 50)
 
-	e.ok("PUT", "/api/settings", M{"booking_noshow_refund": true})
+	e.ok("PUT", "/api/settings", M{"booking_noshow_mode": "refund"})
 	id = e.book(M{"client_id": c, "start_at": now - 25*60, "end_at": now + 3600, "prepay": 50, "prepay_method": "balance"})
 	tickBookings()
 	e.eq("с возвратом", e.balance(c), 50)
+
+	// плата за неявку 20 сом, остальное на баланс
+	e.ok("PUT", "/api/settings", M{"booking_noshow_mode": "fee", "booking_noshow_fee": 20})
+	fee := e.book(M{"client_id": c, "start_at": now - 25*60, "end_at": now + 3600, "prepay": 50, "prepay_method": "balance"})
+	tickBookings()
+	e.eq("за вычетом платы", e.balance(c), 30)
+	if s, p := bookingStatus(fee); s != "noshow" || p != 0 {
+		t.Fatalf("бронь с платой: %s %v", s, p)
+	}
+	// плата больше предоплаты — клубу всё
+	small := e.book(M{"client_id": c, "start_at": now - 25*60, "end_at": now + 3600, "prepay": 10, "prepay_method": "balance"})
+	tickBookings()
+	e.eq("плата больше предоплаты", e.balance(c), 20)
+	_ = small
 	if s, _ := bookingStatus(id); s != "noshow" {
 		t.Fatal(s)
 	}

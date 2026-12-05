@@ -9,6 +9,18 @@ import (
 
 func getSettings() Settings { return loadSettings(db) }
 
+// noShowMode — режим предоплаты при неявке (старая настройка booking_noshow_refund тоже понимается).
+func noShowMode(m map[string]string) string {
+	switch m["booking_noshow_mode"] {
+	case NoShowKeep, NoShowRefund, NoShowFee:
+		return m["booking_noshow_mode"]
+	}
+	if m["booking_noshow_refund"] == "1" {
+		return NoShowRefund
+	}
+	return NoShowKeep
+}
+
 // loadSettings читает все настройки одним запросом (внутри транзакции передавать её Q).
 func loadSettings(q Q) Settings {
 	m := map[string]string{}
@@ -56,7 +68,8 @@ func loadSettings(q Q) Settings {
 
 		BookingHoldMinutes:   int64(num("booking_hold_minutes", 15)),
 		BookingNoShowMinutes: int64(num("booking_noshow_minutes", 20)),
-		BookingNoShowRefund:  flag("booking_noshow_refund", false),
+		BookingNoShowMode:    noShowMode(m),
+		BookingNoShowFee:     num("booking_noshow_fee", 0),
 	}
 }
 
@@ -219,9 +232,10 @@ func settingsPutHandler(w http.ResponseWriter, r *http.Request) {
 		NotifyLowMinutes   *int64            `json:"notify_low_minutes"`
 		DurationPresets    *[]DurationPreset `json:"duration_presets"`
 
-		BookingHoldMinutes   *int64 `json:"booking_hold_minutes"`
-		BookingNoShowMinutes *int64 `json:"booking_noshow_minutes"`
-		BookingNoShowRefund  *bool  `json:"booking_noshow_refund"`
+		BookingHoldMinutes   *int64   `json:"booking_hold_minutes"`
+		BookingNoShowMinutes *int64   `json:"booking_noshow_minutes"`
+		BookingNoShowMode    *string  `json:"booking_noshow_mode"`
+		BookingNoShowFee     *float64 `json:"booking_noshow_fee"`
 	}
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
@@ -273,8 +287,14 @@ func settingsPutHandler(w http.ResponseWriter, r *http.Request) {
 			setSetting(key, strconv.FormatInt(*v, 10))
 		}
 	}
-	if req.BookingNoShowRefund != nil {
-		setSetting("booking_noshow_refund", boolStr(*req.BookingNoShowRefund))
+	if req.BookingNoShowMode != nil {
+		switch *req.BookingNoShowMode {
+		case NoShowKeep, NoShowRefund, NoShowFee:
+			setSetting("booking_noshow_mode", *req.BookingNoShowMode)
+		}
+	}
+	if req.BookingNoShowFee != nil && *req.BookingNoShowFee >= 0 {
+		setSetting("booking_noshow_fee", strconv.FormatFloat(*req.BookingNoShowFee, 'f', -1, 64))
 	}
 	logAction(r, "settings_update", "Настройки обновлены")
 	writeJSON(w, 200, getSettings())

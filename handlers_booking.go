@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,6 +25,11 @@ const (
 
 	TxBookingHold    = "booking_hold"    // предоплата с баланса на бронь (не выручка)
 	TxBookingRelease = "booking_release" // предоплата вернулась на баланс (не выручка)
+
+	// что делать с предоплатой при неявке
+	NoShowKeep   = "keep"   // остаётся клубу
+	NoShowRefund = "refund" // вся на баланс
+	NoShowFee    = "fee"    // удержать плату за неявку, остальное на баланс
 )
 
 func migrateBookings() {
@@ -63,17 +69,37 @@ func clockStr(unix int64) string { return time.Unix(unix, 0).Format("15:04") }
 
 // releasePrepaid возвращает предоплату брони на баланс клиента.
 func releasePrepaid(q Q, b Booking, userID int64, why string) error {
+	return releasePart(q, b, b.Prepaid, userID, why)
+}
+
+// releasePart возвращает на баланс часть предоплаты; остальное остаётся клубу (уже в выручке).
+func releasePart(q Q, b Booking, back float64, userID int64, why string) error {
 	if b.Prepaid <= 0 || b.ClientID <= 0 {
 		return nil
 	}
-	if err := changeBalance(q, b.ClientID, b.Prepaid); err != nil {
-		return err
-	}
+	back = round2(math.Min(b.Prepaid, math.Max(0, back)))
 	if err := run(q, "UPDATE bookings SET prepaid = 0 WHERE id = ?", b.ID); err != nil {
 		return err
 	}
-	return record(q, txRecord{Kind: TxBookingRelease, ClientID: b.ClientID, UserID: userID, PC: b.PCID, Amount: b.Prepaid, Method: "balance",
+	if back <= 0 {
+		return nil
+	}
+	if err := changeBalance(q, b.ClientID, back); err != nil {
+		return err
+	}
+	return record(q, txRecord{Kind: TxBookingRelease, ClientID: b.ClientID, UserID: userID, PC: b.PCID, Amount: back, Method: "balance",
 		Note: "Предоплата брони #" + itoa(b.ID) + " на баланс: " + why})
+}
+
+// noShowRefund — сколько предоплаты вернуть на баланс при неявке.
+func noShowRefund(st Settings, prepaid float64) float64 {
+	switch st.BookingNoShowMode {
+	case NoShowRefund:
+		return prepaid
+	case NoShowFee:
+		return math.Max(0, prepaid-st.BookingNoShowFee)
+	}
+	return 0
 }
 
 func closeBooking(q Q, b Booking, status string) error {
@@ -192,10 +218,12 @@ func tickBookings() {
 			if s, _ := activeSessionOnPC(q, b.PCID); s != nil && b.ClientID > 0 && s.ClientID == b.ClientID {
 				return closeBooking(q, b, BookingDone)
 			}
-			if st.BookingNoShowRefund {
-				if err := releasePrepaid(q, b, 0, "не пришёл"); err != nil {
-					return err
-				}
+			why := "не пришёл"
+			if st.BookingNoShowMode == NoShowFee {
+				why += ", удержана плата за неявку " + moneyStr(math.Min(b.Prepaid, st.BookingNoShowFee))
+			}
+			if err := releasePart(q, b, noShowRefund(st, b.Prepaid), 0, why); err != nil {
+				return err
 			}
 			if err := closeBooking(q, b, BookingNoShow); err != nil {
 				return err

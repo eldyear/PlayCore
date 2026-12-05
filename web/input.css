@@ -90,7 +90,17 @@ textarea.field { height: auto; padding: 10px 12px; resize: vertical; }
 .slot.edit { box-shadow: inset 0 0 0 1px rgb(var(--line)); }
 .slot.draw { cursor: crosshair; }
 .slot.draw:hover { background: rgb(var(--ink) / .12); }
-.slot.wall { background: rgb(var(--line)); box-shadow: 0 0 0 2px rgb(var(--line)); }
+/* стена — линия толщиной --wt по центру клетки; «руки» дотягиваются до соседних стен через зазор сетки */
+.slot.wall { position: relative; --wt: 8px; --gap: 4px; }
+.slot.wall i { position: absolute; background: rgb(var(--ink3)); }
+.slot.wall .c { left: calc(50% - var(--wt) / 2); top: calc(50% - var(--wt) / 2); width: var(--wt); height: var(--wt); }
+.slot.wall .n, .slot.wall .s { left: calc(50% - var(--wt) / 2); width: var(--wt); height: calc(50% + var(--gap)); }
+.slot.wall .n { top: calc(-1 * var(--gap)); }
+.slot.wall .s { bottom: calc(-1 * var(--gap)); }
+.slot.wall .w, .slot.wall .e { top: calc(50% - var(--wt) / 2); height: var(--wt); width: calc(50% + var(--gap)); }
+.slot.wall .w { left: calc(-1 * var(--gap)); }
+.slot.wall .e { right: calc(-1 * var(--gap)); }
+.slot.wall.draw:hover i { background: rgb(var(--bad)); }
 .slot.add { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 10px; color: rgb(var(--ink2)); box-shadow: inset 0 0 0 1px rgb(var(--ink3) / .6); text-align: left; font-size: 13px; line-height: 1.2; }
 .slot.add:hover { color: rgb(var(--ink)); box-shadow: inset 0 0 0 2px rgb(var(--ink)); }
 .slot.add b { font: 600 30px/1 'Tektur'; }
