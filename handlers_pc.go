@@ -15,7 +15,7 @@ import (
 func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 	rows, err := db.Query(`
 		SELECT p.id, p.name, p.zone, p.zone_id, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes,
-			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.disks, p.shell_ok,
+			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.disks, p.shell_ok, p.kind,
 			COALESCE(s.id,0), COALESCE(s.ends_at,0), COALESCE(s.started_at,0), COALESCE(s.client_id,0), COALESCE(c.name,''),
 			COALESCE(s.status,''), COALESCE(s.paused_at,0), COALESCE(s.open,0), COALESCE(s.paused_total,0)
 		FROM pcs p
@@ -37,7 +37,7 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 		var isOnline, maintenance, shellOk, sessionOpen int
 		var disksJSON string
 		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.ZoneID, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes,
-			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &disksJSON, &shellOk,
+			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &disksJSON, &shellOk, &p.Kind,
 			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt, &sessionOpen, &pausedTotal)
 		p.IsOnline = isOnline == 1
 		p.Maintenance = maintenance == 1
@@ -121,10 +121,14 @@ func pcCreateHandler(w http.ResponseWriter, r *http.Request) {
 		TariffID int64  `json:"tariff_id"`
 		Notes    string `json:"notes"`
 		MAC      string `json:"mac"`
+		Kind     string `json:"kind"`
 	}
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
 		return
+	}
+	if !validKind(req.Kind) {
+		req.Kind = KindPC
 	}
 	if req.Name == "" {
 		writeErr(w, 400, "Укажите название ПК")
@@ -137,8 +141,8 @@ func pcCreateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	secret := randomToken()
 	id, err := insertID(
-		"INSERT INTO pcs (name, zone, zone_id, tariff_id, notes, token_hash, mac) VALUES (?,?,?,?,?,?,?)",
-		req.Name, z.Name, z.ID, req.TariffID, req.Notes, hashToken(secret), req.MAC,
+		"INSERT INTO pcs (name, zone, zone_id, tariff_id, notes, token_hash, mac, kind) VALUES (?,?,?,?,?,?,?,?)",
+		req.Name, z.Name, z.ID, req.TariffID, req.Notes, hashToken(secret), req.MAC, req.Kind,
 	)
 	if err != nil {
 		writeErr(w, 500, "Ошибка создания")
@@ -180,6 +184,7 @@ func pcUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		Name     *string `json:"name"`
 		Zone     *string `json:"zone"`
 		ZoneID   *int64  `json:"zone_id"`
+		Kind     *string `json:"kind"`
 		TariffID *int64  `json:"tariff_id"`
 		Notes    *string `json:"notes"`
 		Comment  *string `json:"comment"`
@@ -192,6 +197,9 @@ func pcUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
 		return
+	}
+	if req.Kind != nil && validKind(*req.Kind) {
+		db.Exec("UPDATE pcs SET kind = ? WHERE id = ?", *req.Kind, id)
 	}
 	if req.Name != nil {
 		db.Exec("UPDATE pcs SET name = ? WHERE id = ?", *req.Name, id)

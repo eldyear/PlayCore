@@ -354,6 +354,7 @@ func initDB() {
 	migrateZones()
 	migrateLoyalty()
 	migrateBookings()
+	migrateConsoles()
 
 	log.Printf("🗄️  База данных: %s", driver)
 }

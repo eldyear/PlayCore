@@ -447,6 +447,7 @@
         tariff: '',
         sessionRange: '',
         alert: (p.shell_ok === false) ? 'no_shell' : null,
+        kind: p.kind || 'pc',
         comment: p.comment || '',
         cpu: p.cpu || '', ram: p.ram || '', gpu: p.gpu || '',
         disks: p.disks || [],
@@ -2097,30 +2098,31 @@
       if (tr && tr.tariffs) cache.tariffs = tr.tariffs;
       const rows = cache.pcs.map(p => `
         <tr class="border-t border-vx-line/50 hover:bg-vx-ink/5">
-          <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(p.name)}</div><div class="text-xs text-vx-ink2">${esc(p.zone || '')}</div></td>
+          <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(p.name)}</div><div class="text-xs text-vx-ink2">${esc(p.zone || '')}${p.kind === 'console' ? ' · консоль' : ''}</div></td>
           <td class="px-4 py-3"><span class="${pcStatusBadge(p.status, p.session_paused)}">${pcStatusLabel(p.status, p.session_paused)}</span></td>
           <td class="px-4 py-3 text-vx-ink2">${p.client_name ? esc(p.client_name) : '—'}</td>
           <td class="px-4 py-3 text-vx-ink2">${p.tariff_id ? (esc(cache.tariffs.find(t => t.id === p.tariff_id)?.name || '') || '#' + p.tariff_id) : 'цена зоны'}</td>
           <td class="px-4 py-3">${rowBtns(!isAdminPlus() ? [] : [
             btnGhost('Изменить', `editPc(${p.id})`),
-            btnGhost('Токен', `rotatePcToken(${p.id})`),
+            p.kind === 'console' ? btnPrimary('Привязать ТВ', `pairTv(${p.id})`) : btnGhost('Токен', `rotatePcToken(${p.id})`),
             btnDanger('Удалить', `deletePc(${p.id})`)
           ])}</td>
         </tr>`).join('');
-      el.innerHTML = sectionHeader('Компьютеры', isAdminPlus() ? 'addPc()' : null) + `<div class="text-sm text-vx-ink2 mb-3">После добавления панель выдаст готовый файл agent.json для лаунчера. «Токен» выпускает новый, если файл потерян.</div>` + tbl(['ПК', 'Статус', 'Клиент', 'Тариф', ''], rows || emptyRow(5));
+      el.innerHTML = sectionHeader('Компьютеры и консоли', isAdminPlus() ? 'addPc()' : null) + `<div class="text-sm text-vx-ink2 mb-3">Для компьютера панель выдаст файл agent.json для лаунчера («Токен» — новый, если файл потерян). Консоль подключается кодом с экрана приложения Vexel TV: «Привязать ТВ».</div>` + tbl(['ПК', 'Статус', 'Клиент', 'Тариф', ''], rows || emptyRow(5));
     }
     function pcStatusLabel(status, paused) { if (paused) return 'Пауза'; return { busy: 'Занят', free: 'Свободен', offline: 'Выключен', reserved: 'Забронирован', maintenance: 'В обслуживании' }[status] || status; }
     function pcStatusBadge(status, paused) { return 'chip ' + (paused ? '' : { busy: 'play', maintenance: 'warn', reserved: 'warn' }[status] || ''); }
     function pcForm(p) {
       const tariffOpts = [{ v: '0', l: 'Цена зоны' }].concat((cache.tariffs || []).filter(t => t.kind !== 'package').map(t => ({ v: String(t.id), l: t.name })));
       const zoneOpts = cache.zones.map(z => ({ v: String(z.id), l: z.name + (z.price_per_hour > 0 ? ' · ' + money(z.price_per_hour) + ' сом/час' : '') }));
-      return fi('name', 'Название', p?.name)
+      return fi('name', 'Название', p?.name, { placeholder: 'PC-01 или PS-1' })
+        + fs('kind', 'Тип', [{ v: 'pc', l: 'Компьютер (лаунчер Windows)' }, { v: 'console', l: 'Консоль (приложение Vexel TV на Android TV)' }], p?.kind || 'pc')
         + fs('zone_id', 'Зона', zoneOpts, String(p?.zone_id || cache.zones[0]?.id || ''))
         + fs('tariff_id', 'Свой тариф ПК (обычно не нужен)', tariffOpts, String(p?.tariff_id || 0))
         + fi('mac', 'MAC-адрес (для Wake-on-LAN)', p?.mac, { placeholder: 'AA:BB:CC:DD:EE:FF' })
         + ft('comment', 'Комментарий', p?.comment)
         + ft('notes', 'Заметки', p?.notes)
-        + `<div class="text-xs text-vx-ink2">Процессор, память, видеокарта и диски передаются агентом автоматически.</div>`;
+        + `<div class="text-xs text-vx-ink2">Процессор, память, видеокарта и диски передаются агентом автоматически. Для консоли MAC и «железо» не нужны.</div>`;
     }
     // стена — тонкая линия: из центра клетки тянется к соседним стенам
     function wallArms(slot) {
@@ -2131,8 +2133,20 @@
     async function addPc() {
       if (!cache.zones.length) await loadZones().catch(() => {});
       openSectionModal('Новый компьютер', pcForm(),
-        d => api('/api/pcs', { method: 'POST', body: JSON.stringify({ name: d.name, zone_id: parseInt(d.zone_id, 10) || 0, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac }) })
-          .then(r => { setTimeout(() => showAgentFile(r.id, d.name, r.agent_token), 60); }));
+        d => api('/api/pcs', { method: 'POST', body: JSON.stringify({ name: d.name, kind: d.kind, zone_id: parseInt(d.zone_id, 10) || 0, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac }) })
+          .then(r => { setTimeout(() => d.kind === 'console' ? pairTv(r.id, d.name) : showAgentFile(r.id, d.name, r.agent_token), 60); }));
+    }
+    // Привязка ТВ: код с экрана Vexel TV + аварийный пароль выхода
+    async function pairTv(id, name) {
+      name = name || cache.pcs.find(p => p.id === id)?.name || '';
+      const w = (await api('/api/pair/waiting').catch(() => ({ waiting: [] }))).waiting || [];
+      const hint = w.length ? `<p class="text-sm text-vx-ink2">Ждут привязки: ${w.map(x => esc(x.device || 'ТВ')).join(', ')}</p>` : '<p class="text-sm text-vx-ink2">Откройте Vexel TV на телевизоре — он покажет код из 6 цифр.</p>';
+      openSectionModal('Привязать ТВ к «' + name + '»', hint
+        + fi('code', 'Код с экрана телевизора', '', { placeholder: '123 456' })
+        + fi('password', 'Аварийный пароль выхода (на ТВ: 5 раз «Назад»)', '', { placeholder: 'не меньше 6 символов' })
+        + '<p class="text-sm text-vx-ink2">Пароль работает и без связи с сервером. Пароль администратора панели тоже подходит.</p>',
+        d => api('/api/pcs/' + id + '/pair', { method: 'POST', body: JSON.stringify({ code: d.code, password: d.password }) })
+          .then(r => showToast('Подключено: ' + (r.device || 'ТВ'), 'success')), 'Привязать');
     }
     // Готовый agent.json: не нужно переписывать токен руками
     function showAgentFile(id, name, token) {
@@ -2157,7 +2171,7 @@
     function editPc(id) {
       const p = cache.pcs.find(x => x.id === id); if (!p) return;
       openSectionModal('Компьютер: ' + p.name, pcForm(p),
-        d => api('/api/pcs/' + id, { method: 'PUT', body: JSON.stringify({ name: d.name, zone_id: parseInt(d.zone_id, 10) || 0, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac, comment: d.comment, notes: d.notes }) }));
+        d => api('/api/pcs/' + id, { method: 'PUT', body: JSON.stringify({ name: d.name, kind: d.kind, zone_id: parseInt(d.zone_id, 10) || 0, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac, comment: d.comment, notes: d.notes }) }));
     }
     function deletePc(id) {
       const p = cache.pcs.find(x => x.id === id); if (!p) return;

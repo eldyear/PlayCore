@@ -43,3 +43,8 @@ client/*/obj/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# === Android TV ===
+tv/*.keystore
+tv/*/build/
+tv/*/*.idsig

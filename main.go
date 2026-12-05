@@ -260,6 +260,10 @@ func buildMux() *http.ServeMux {
 
 	// Выход в Windows с агента (проверка пароля админа)
 	mux.HandleFunc("POST /api/agent/exit-auth", agentExitAuthHandler)
+	mux.HandleFunc("POST /api/agent/pair/start", agentPairStartHandler)
+	mux.HandleFunc("GET /api/agent/pair/{code}", agentPairPollHandler)
+	mux.HandleFunc("GET /api/pair/waiting", adminMiddleware(pairListHandler))
+	mux.HandleFunc("POST /api/pcs/{id}/pair", adminMiddleware(pcPairHandler))
 
 	// Пользователи (только админ)
 	mux.HandleFunc("GET /api/users", adminMiddleware(usersListHandler))

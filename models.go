@@ -79,6 +79,7 @@ type PC struct {
 	MAC                string  `json:"mac"`         // MAC-адрес для Wake-on-LAN
 	Disks              []Disk  `json:"disks"`       // диски (от агента)
 	ShellOk            bool    `json:"shell_ok"`    // оболочка-киоск на месте (false = снят шелл)
+	Kind               string  `json:"kind"`        // pc | console (приставка с Vexel TV)
 }
 
 // Disk — информация о диске ПК, передаваемая агентом.
