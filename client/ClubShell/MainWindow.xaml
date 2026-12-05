@@ -79,6 +79,7 @@
                             <TextBlock x:Name="SidebarBonus" DockPanel.Dock="Right" FontSize="15" Foreground="{StaticResource LightDim}" VerticalAlignment="Bottom"/>
                             <TextBlock x:Name="SidebarBalance" FontFamily="{StaticResource NumFont}" FontSize="26"/>
                         </DockPanel>
+                        <Button x:Name="TimeShopBtn" Content="Купить время" Click="TimeShopBtn_Click" Style="{StaticResource PlainButton}" Margin="0,0,0,4" Visibility="Collapsed"/>
                         <Button Content="Еда и напитки" Click="ShopBtn_Click" Style="{StaticResource PlainButton}"/>
                         <Button Content="Позвать администратора" Click="CallAdminBtn_Click" Style="{StaticResource PlainButton}" Margin="0,4,0,0"/>
                         <Button x:Name="RegisterBtn" Content="Создать аккаунт" Click="RegisterBtn_Click" Style="{StaticResource PlainButton}" Margin="0,4,0,0"/>
@@ -152,9 +153,22 @@
             <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource Plate}" Width="520" MaxHeight="680" Padding="32,28" local:Motion.Pop="0.87">
                 <DockPanel>
                     <TextBlock x:Name="MenuTitle" DockPanel.Dock="Top" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Ink}" Margin="0,0,0,12"/>
+                    <TextBlock x:Name="MenuInfo" DockPanel.Dock="Top" FontSize="15" Foreground="{StaticResource Ink}" Opacity="0.75" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed"/>
+                    <StackPanel x:Name="PayRow" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12" Visibility="Collapsed">
+                        <TextBlock Text="Платить:" FontSize="15" Foreground="{StaticResource Ink}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <Button x:Name="PayBalanceBtn" Click="PayBalance_Click" Style="{StaticResource SoftButton}" Height="36" Padding="14,0"/>
+                        <Button x:Name="PayBonusBtn" Click="PayBonus_Click" Style="{StaticResource SoftButton}" Height="36" Padding="14,0" Margin="8,0,0,0"/>
+                    </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,20,0,0">
                         <Button Content="Закрыть" Click="MenuClose_Click" Style="{StaticResource MainButton}" MinWidth="130"/>
                         <Button x:Name="MenuBackBtn" Content="Все разделы" Click="MenuBack_Click" Style="{StaticResource SoftButton}" Margin="8,0,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <StackPanel x:Name="PromoRow" DockPanel.Dock="Bottom" Margin="0,12,0,0" Visibility="Collapsed">
+                        <TextBlock Text="Промокод на бонусы" Style="{StaticResource Label}"/>
+                        <DockPanel>
+                            <Button Content="Применить" DockPanel.Dock="Right" Click="PromoApply_Click" Style="{StaticResource SoftButton}" Height="44" Padding="14,0" Margin="8,0,0,0"/>
+                            <TextBox x:Name="PromoBox"/>
+                        </DockPanel>
                     </StackPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                         <ItemsControl x:Name="MenuList" Focusable="False">

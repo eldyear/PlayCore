@@ -161,6 +161,9 @@ func initDB() {
 	ensureColumn("sessions", "due_amount", numType+" NOT NULL DEFAULT 0")
 	ensureColumn("sessions", "balance_limited", "INTEGER NOT NULL DEFAULT 0")
 	ensureColumn("shifts", "expected_cash", numType+" NOT NULL DEFAULT 0")
+	// Пересадка: сыгранное до неё и его стоимость
+	ensureColumn("sessions", "base_seconds", secType+" NOT NULL DEFAULT 0")
+	ensureColumn("sessions", "base_amount", numType+" NOT NULL DEFAULT 0")
 
 	// Таблица броней
 	if driver == "postgres" {
@@ -347,6 +350,10 @@ func initDB() {
 			created_at INTEGER NOT NULL DEFAULT 0
 		)`)
 	}
+
+	migrateZones()
+	migrateLoyalty()
+	migrateBookings()
 
 	log.Printf("🗄️  База данных: %s", driver)
 }

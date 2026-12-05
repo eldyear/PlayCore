@@ -95,6 +95,8 @@ textarea.field { height: auto; padding: 10px 12px; resize: vertical; }
 .slot.add:hover { color: rgb(var(--ink)); box-shadow: inset 0 0 0 2px rgb(var(--ink)); }
 .slot.add b { font: 600 30px/1 'Tektur'; }
 .dragging-card { opacity: .4; }
+/* пересадка: куда можно перетащить игрока */
+.moving .pc.free:not(.off) { box-shadow: inset 0 0 0 2px rgb(var(--play)); }
 .drag-over-slot { box-shadow: inset 0 0 0 3px rgb(var(--link)) !important; }
 
 .counts { display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline; }

@@ -94,9 +94,35 @@ public class ServerClient
         await PostJsonAsync("/api/agent/call", new { pc_id = _cfg.PcId, reason });
     }
 
-    public async Task<Dictionary<string, JsonElement>> BuyAsync(long productId, long qty = 1)
+    public async Task<OffersResult> GetOffersAsync()
     {
-        var resp = await PostJsonRawAsync("/api/agent/buy", new { pc_id = _cfg.PcId, product_id = productId, qty });
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{Base}/agent/offers/{_cfg.PcId}");
+        req.Headers.Add("X-PC-Token", _cfg.PcToken);
+        using var resp = await _http.SendAsync(req);
+        await EnsureOkAsync(resp);
+        return JsonSerializer.Deserialize<OffersResult>(await resp.Content.ReadAsStringAsync()) ?? new OffersResult();
+    }
+
+    /// <summary>Купить пакет (tariffId) или время (minutes): pay — balance или bonus.</summary>
+    public async Task<Dictionary<string, JsonElement>> BuyTimeAsync(long tariffId, long minutes, string pay)
+    {
+        var resp = await PostJsonRawAsync("/api/agent/buy-time", new { pc_id = _cfg.PcId, tariff_id = tariffId, minutes, pay });
+        await EnsureOkAsync(resp);
+        return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(await resp.Content.ReadAsStringAsync()) ?? new();
+    }
+
+    /// <summary>Промокод на бонусы. Возвращает число начисленных бонусов.</summary>
+    public async Task<long> ApplyPromoAsync(string code)
+    {
+        var resp = await PostJsonRawAsync("/api/agent/promo", new { pc_id = _cfg.PcId, code });
+        await EnsureOkAsync(resp);
+        var obj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(await resp.Content.ReadAsStringAsync());
+        return obj != null && obj.TryGetValue("points", out var p) ? p.GetInt64() : 0;
+    }
+
+    public async Task<Dictionary<string, JsonElement>> BuyAsync(long productId, long qty = 1, string pay = "balance")
+    {
+        var resp = await PostJsonRawAsync("/api/agent/buy", new { pc_id = _cfg.PcId, product_id = productId, qty, pay });
         await EnsureOkAsync(resp);
         var json = await resp.Content.ReadAsStringAsync();
         return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json) ?? new Dictionary<string, JsonElement>();

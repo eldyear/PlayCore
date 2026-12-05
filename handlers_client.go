@@ -6,7 +6,9 @@ import (
 )
 
 func clientsListHandler(w http.ResponseWriter, r *http.Request) {
-	rows, err := db.Query("SELECT id, name, phone, balance, bonus_points, discount_percent, notes, password_hash, created_at FROM clients ORDER BY name")
+	levels, _ := loadLevels(db) // до основного запроса: у SQLite одно соединение
+	rows, err := db.Query("SELECT c.id, c.name, c.phone, c.balance, c.bonus_points, c.discount_percent, c.notes, c.password_hash, c.created_at, " +
+		strings.ReplaceAll(spentSQL, "?", "c.id") + " FROM clients c ORDER BY c.name")
 	if err != nil {
 		writeErr(w, 500, "Ошибка БД")
 		return
@@ -15,8 +17,12 @@ func clientsListHandler(w http.ResponseWriter, r *http.Request) {
 	list := []Client{}
 	for rows.Next() {
 		var c Client
-		rows.Scan(&c.ID, &c.Name, &c.Phone, &c.Balance, &c.BonusPoints, &c.DiscountPercent, &c.Notes, &c.PasswordHash, &c.CreatedAt)
+		rows.Scan(&c.ID, &c.Name, &c.Phone, &c.Balance, &c.BonusPoints, &c.DiscountPercent, &c.Notes, &c.PasswordHash, &c.CreatedAt, &c.Spent)
 		c.HasPassword = c.PasswordHash != ""
+		c.Spent = round2(c.Spent)
+		if l, ok := levelFor(levels, c.Spent); ok {
+			c.Level = l.Name
+		}
 		list = append(list, c)
 	}
 	writeJSON(w, 200, map[string]interface{}{"clients": list})
@@ -183,6 +189,9 @@ func depositClient(q Q, id, userID int64, amount float64, method, note string) e
 		return err
 	}
 	if err := addBonus(q, st, id, method, amount); err != nil {
+		return err
+	}
+	if err := firstDepositBonus(q, id, amount); err != nil {
 		return err
 	}
 	return syncBalanceLimit(q, id)

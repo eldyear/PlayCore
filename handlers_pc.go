@@ -14,7 +14,7 @@ import (
 
 func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 	rows, err := db.Query(`
-		SELECT p.id, p.name, p.zone, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes,
+		SELECT p.id, p.name, p.zone, p.zone_id, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes,
 			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.disks, p.shell_ok,
 			COALESCE(s.id,0), COALESCE(s.ends_at,0), COALESCE(s.started_at,0), COALESCE(s.client_id,0), COALESCE(c.name,''),
 			COALESCE(s.status,''), COALESCE(s.paused_at,0), COALESCE(s.open,0), COALESCE(s.paused_total,0)
@@ -36,7 +36,7 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 		var clientName, sessStatus string
 		var isOnline, maintenance, shellOk, sessionOpen int
 		var disksJSON string
-		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes,
+		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.ZoneID, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes,
 			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &disksJSON, &shellOk,
 			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt, &sessionOpen, &pausedTotal)
 		p.IsOnline = isOnline == 1
@@ -117,6 +117,7 @@ func pcCreateHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     string `json:"name"`
 		Zone     string `json:"zone"`
+		ZoneID   int64  `json:"zone_id"`
 		TariffID int64  `json:"tariff_id"`
 		Notes    string `json:"notes"`
 		MAC      string `json:"mac"`
@@ -129,13 +130,15 @@ func pcCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Укажите название ПК")
 		return
 	}
-	if req.Zone == "" {
-		req.Zone = "Основной зал"
+	z, err := resolveZone(db, req.ZoneID, req.Zone)
+	if err != nil {
+		writeAPIErr(w, err)
+		return
 	}
 	secret := randomToken()
 	id, err := insertID(
-		"INSERT INTO pcs (name, zone, tariff_id, notes, token_hash, mac) VALUES (?,?,?,?,?,?)",
-		req.Name, req.Zone, req.TariffID, req.Notes, hashToken(secret), req.MAC,
+		"INSERT INTO pcs (name, zone, zone_id, tariff_id, notes, token_hash, mac) VALUES (?,?,?,?,?,?,?)",
+		req.Name, z.Name, z.ID, req.TariffID, req.Notes, hashToken(secret), req.MAC,
 	)
 	if err != nil {
 		writeErr(w, 500, "Ошибка создания")
@@ -176,6 +179,7 @@ func pcUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     *string `json:"name"`
 		Zone     *string `json:"zone"`
+		ZoneID   *int64  `json:"zone_id"`
 		TariffID *int64  `json:"tariff_id"`
 		Notes    *string `json:"notes"`
 		Comment  *string `json:"comment"`
@@ -192,8 +196,21 @@ func pcUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if req.Name != nil {
 		db.Exec("UPDATE pcs SET name = ? WHERE id = ?", *req.Name, id)
 	}
-	if req.Zone != nil {
-		db.Exec("UPDATE pcs SET zone = ? WHERE id = ?", *req.Zone, id)
+	if req.ZoneID != nil || req.Zone != nil {
+		var zid int64
+		var name string
+		if req.ZoneID != nil {
+			zid = *req.ZoneID
+		}
+		if req.Zone != nil {
+			name = *req.Zone
+		}
+		z, err := resolveZone(db, zid, name)
+		if err != nil {
+			writeAPIErr(w, err)
+			return
+		}
+		db.Exec("UPDATE pcs SET zone = ?, zone_id = ? WHERE id = ?", z.Name, z.ID, id)
 	}
 	if req.TariffID != nil {
 		db.Exec("UPDATE pcs SET tariff_id = ? WHERE id = ?", *req.TariffID, id)
@@ -393,6 +410,22 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 				status.EndsAt = 0
 				status.Paused = true
 			}
+		}
+	}
+
+	if status.ClientID > 0 {
+		if l, ok := clientLevel(db, status.ClientID); ok {
+			status.ClientLevel = l.Name
+		}
+	}
+	// свободный ПК, удерживаемый под бронь
+	if status.Locked && !status.Paused {
+		if b, ok := heldBooking(db, getSettings(), p.ID, nowUnix()); ok {
+			name := b.Client
+			if i := strings.IndexAny(name, " +0123456789"); i > 0 {
+				name = name[:i]
+			}
+			status.Booking = &AgentBooking{StartAt: b.StartAt, EndAt: b.EndAt, Client: strings.TrimSpace(name), ClientID: b.ClientID}
 		}
 	}
 

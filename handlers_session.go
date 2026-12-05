@@ -37,14 +37,16 @@ func sessionStartHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // bookingWarning — предупреждение, если сеанс заходит на чужую бронь.
-func bookingWarning(s Session) string {
+func bookingWarning(s Session) string { return bookingWarningQ(db, s) }
+
+func bookingWarningQ(q Q, s Session) string {
 	end := s.EndsAt
 	if s.Open {
 		end = nowUnix() + 3*3600
 	}
 	var client string
 	var start int64
-	err := db.QueryRow("SELECT client, start_at FROM bookings WHERE pc_id = ? AND status = 'active' AND start_at < ? AND end_at > ? ORDER BY start_at LIMIT 1",
+	err := q.QueryRow("SELECT client, start_at FROM bookings WHERE pc_id = ? AND status = 'active' AND start_at < ? AND end_at > ? ORDER BY start_at LIMIT 1",
 		s.PCID, end, nowUnix()).Scan(&client, &start)
 	if err != nil {
 		return ""
@@ -77,16 +79,17 @@ func sessionQuoteHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		t, err = resolveTariff(db, st, req.TariffID, req.PCID)
 	}
-	var factor float64
+	var disc discount
 	if err == nil {
-		factor, err = clientFactor(db, req.ClientID)
+		disc, _, err = bestDiscount(db, req.ClientID, req.PromoCode)
 	}
 	if err != nil {
 		writeAPIErr(w, err)
 		return
 	}
+	factor := disc.factor()
 	if t.Kind == TariffOpen {
-		writeJSON(w, 200, map[string]interface{}{"open": true, "per_hour": round2(minuteRate(t, st) * factor * 60)})
+		writeJSON(w, 200, map[string]interface{}{"open": true, "per_hour": round2(minuteRate(t, st) * factor * 60), "discount": disc})
 		return
 	}
 	seconds, amount, err := priceTime(t, st, factor, req.Minutes, req.Amount)
@@ -94,7 +97,7 @@ func sessionQuoteHandler(w http.ResponseWriter, r *http.Request) {
 		writeAPIErr(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]interface{}{"open": false, "seconds": seconds, "amount": amount})
+	writeJSON(w, 200, map[string]interface{}{"open": false, "seconds": seconds, "amount": amount, "discount": disc})
 }
 
 // sessionBulkStartHandler — одинаковые условия на несколько ПК. Каждый ПК — отдельная
@@ -296,4 +299,50 @@ func sessionsHistoryHandler(w http.ResponseWriter, r *http.Request) {
 		where, args = where+" AND s.ended_at < ?", append(args, to)
 	}
 	writeSessions(w, where+" ORDER BY s.id DESC LIMIT "+strconv.FormatInt(limit, 10), args...)
+}
+
+// sessionMoveHandler — пересадка игрока на другой ПК.
+func sessionMoveHandler(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(r)
+	if !ok {
+		writeErr(w, 400, "Некорректный id")
+		return
+	}
+	var req struct {
+		PCID   int64 `json:"pc_id"`
+		DryRun bool  `json:"dry_run"` // только посчитать, что будет (для подтверждения)
+	}
+	if err := jsonDecode(r, &req); err != nil || req.PCID <= 0 {
+		writeErr(w, 400, "Укажите ПК")
+		return
+	}
+	var res moveResult
+	var s Session
+	err := withTx(func(q Q) (err error) {
+		if res, err = moveSession(q, id, req.PCID); err != nil {
+			return err
+		}
+		if s, err = loadSession(q, id); err == nil && req.DryRun {
+			return errSkip // откат: ничего не меняем
+		}
+		return err
+	})
+	if req.DryRun && err == errSkip {
+		writeJSON(w, 200, map[string]interface{}{"dry_run": true, "open": s.Open, "from": res.From, "to": res.To,
+			"old_left": res.OldLeft, "new_left": res.NewLeft, "old_rate": res.OldRate, "new_rate": res.NewRate, "warning": res.Warning})
+		return
+	}
+	if err != nil {
+		writeAPIErr(w, err)
+		return
+	}
+	detail := "Пересадка «" + res.From + "» → «" + res.To + "»"
+	if s.Open {
+		detail += " · " + moneyStr(res.OldRate) + "/ч → " + moneyStr(res.NewRate) + "/ч"
+	} else {
+		detail += " · осталось " + itoa(res.OldLeft/60) + " → " + itoa(res.NewLeft/60) + " мин"
+	}
+	logAction(r, "session_move", detail)
+	writeJSON(w, 200, map[string]interface{}{"session": s, "from": res.From, "to": res.To,
+		"old_left": res.OldLeft, "new_left": res.NewLeft, "old_rate": res.OldRate, "new_rate": res.NewRate, "warning": res.Warning})
 }

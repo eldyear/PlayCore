@@ -172,16 +172,18 @@
           </div>
         </div>
 
+        <div>
+          <label class="lbl" for="booking-account-select">Клиент</label>
+          <select id="booking-account-select" class="field" onchange="onBookingAccount()"></select>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="lbl">Клиент</label>
-            <input id="booking-client-input" type="text" required placeholder="Имя или ник"
-                   class="field" />
+            <label class="lbl" for="booking-client-input">Имя</label>
+            <input id="booking-client-input" type="text" placeholder="Имя или ник" class="field" />
           </div>
           <div>
-            <label class="lbl">Телефон</label>
-            <input id="booking-phone-input" type="text" placeholder="+996 555 123 456"
-                   class="field" />
+            <label class="lbl" for="booking-phone-input">Телефон</label>
+            <input id="booking-phone-input" type="text" placeholder="+996 555 123 456" class="field" />
           </div>
         </div>
 
@@ -204,17 +206,35 @@
           </div>
         </div>
 
+        <div id="booking-prepay-wrap" class="hidden">
+          <div id="booking-prepaid-info" class="text-vx-ink2 mb-2"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="lbl" for="booking-prepay-input">Предоплата, сом</label>
+              <input id="booking-prepay-input" type="number" min="0" step="1" placeholder="0" class="field" />
+            </div>
+            <div>
+              <label class="lbl" for="booking-prepay-method">Чем</label>
+              <select id="booking-prepay-method" class="field">
+                <option value="cash">Наличные</option>
+                <option value="card">Карта</option>
+                <option value="balance">С баланса клиента</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div>
+          <label class="lbl" for="booking-note-input">Заметка</label>
+          <input id="booking-note-input" type="text" placeholder="Например: придут втроём" class="field" />
+        </div>
+        <p id="booking-rules" class="text-xs text-vx-ink2"></p>
+
         <!-- Кнопки действий -->
         <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-vx-line">
           <div id="booking-edit-actions" class="hidden flex items-center gap-2">
-            <button type="button" onclick="seatClientFromBooking()"
-                    class="btn">
-              Посадить за ПК
-            </button>
-            <button type="button" onclick="deleteCurrentBooking()"
-                    class="h-9 px-3 rounded-xl bg-vx-bad/10 hover:bg-vx-bad/20 text-vx-bad border border-transparent text-xs font-medium transition">
-              Удалить
-            </button>
+            <button type="button" onclick="seatClientFromBooking()" class="btn main">Клиент пришёл</button>
+            <button type="button" onclick="cancelCurrentBooking()" class="btn">Отменить</button>
+            <button type="button" onclick="deleteCurrentBooking()" class="btn text-vx-bad">Удалить</button>
           </div>
           <div class="flex items-center gap-2 ml-auto">
             <button type="button" onclick="closeBookingModal()" class="btn">
@@ -264,7 +284,12 @@
             <option value="cash">Наличные</option>
             <option value="card">Карта</option>
             <option value="balance">С баланса клиента</option>
+            <option value="bonus">Бонусами клиента</option>
           </select>
+        </div>
+        <div>
+          <label class="lbl" for="session-promo">Промокод (необязательно)</label>
+          <input id="session-promo" autocomplete="off" oninput="refreshQuote()" class="field">
         </div>
         <div id="session-quote" class="text-lg font-semibold text-vx-ink min-h-7"></div>
         <div class="pt-2 flex justify-end gap-2 border-t border-vx-line">
@@ -297,7 +322,7 @@
 
     // ---- API и авторизация ----
     let me = null;
-    const cache = { pcs: [], bookings: [], tariffs: [], clients: [], products: [], settings: null, shift: null, users: [] };
+    const cache = { pcs: [], bookings: [], tariffs: [], zones: [], clients: [], products: [], settings: null, shift: null, users: [] };
 
     async function api(path, opts = {}) {
       const res = await fetch(path, {
@@ -346,7 +371,7 @@
     const NAV = [
       ['Зал', [['map', 'Карта'], ['booking', 'Брони'], ['pcs', 'Компьютеры']]],
       ['Касса', [['cash', 'Смена'], ['products', 'Товары'], ['tariffs', 'Тарифы']]],
-      ['Клиенты', [['clients', 'Клиенты'], ['loyalty', 'Бонусы'], ['reviews', 'Отзывы']]],
+      ['Клиенты', [['clients', 'Клиенты'], ['loyalty', 'Лояльность'], ['reviews', 'Отзывы']]],
       ['Отчёты', [['dashboard', 'Сегодня'], ['reports', 'Деньги', 'admin'], ['audit', 'Журнал', 'owner']]],
       ['Клуб', [['users', 'Сотрудники', 'admin'], ['content', 'Экраны ПК', 'admin'], ['settings', 'Настройки', 'owner'], ['subs', 'Подписки', 'root']]]
     ];
@@ -409,6 +434,7 @@
         elapsed,
         hostName: p.name,
         zone: p.zone || 'Основной зал',
+        zoneId: p.zone_id || 0,
         gridPos: p.layout > 0 ? (p.layout - 1) : -1, // 0 = авто (расставим ниже), иначе слот 0..76 = layout 1..77
         status,
         paused,
@@ -448,6 +474,10 @@
         pcId: 'pc-' + b.pc_id,
         client: b.client,
         phone: b.phone || '',
+        clientId: b.client_id || 0,
+        prepaid: b.prepaid || 0,
+        note: b.note || '',
+        endAt: b.end_at,
         startMin,
         duration,
         startAt: b.start_at,
@@ -718,7 +748,7 @@
         const cls = [playing ? (pc.paused ? 'paused' : 'play') : { free: 'free', off: 'off', maintenance: 'service' }[pc.status] || 'off',
           !matchesStatusFilter(pc) || !matchesSearch(pc) ? 'dim' : '', state.selectedPcId === pc.id ? 'sel' : '', state.selectedPcs.includes(pc.id) ? 'picked' : ''].join(' ');
         const who = playing ? (pc.paused ? 'Пауза' : esc(pc.client || 'Гость')) : { free: 'Свободен', off: 'Выключен', maintenance: 'Сервис' }[pc.status] || '';
-        html += `<div id="card-${pc.id}" role="button" tabindex="0" aria-label="${esc(pc.hostName)}, ${who}" class="pc ${cls}" style="--d:${Math.floor(slot / state.gridCols) + slot % state.gridCols}" draggable="${edit}"
+        html += `<div id="card-${pc.id}" role="button" tabindex="0" aria-label="${esc(pc.hostName)}, ${who}" class="pc ${cls}" style="--d:${Math.floor(slot / state.gridCols) + slot % state.gridCols}" draggable="${edit || playing}"
           ondragstart="onPcDragStart(event, '${pc.id}')" ondragend="onPcDragEnd(event)" ${drop}
           onclick="onPcCardClick(event, '${pc.id}')" onkeydown="if (event.key === 'Enter') onPcCardClick(event, '${pc.id}')">
           ${playing ? '<div class="fill"></div><i class="px"></i>' : ''}
@@ -745,7 +775,15 @@
 
     // Drag-and-Drop карточек ПК по карте клуба
     function onPcDragStart(e, pcId) {
-      if (!canEditLayout()) { e.preventDefault(); return; }
+      if (!canEditLayout()) {
+        // вне режима расстановки идущий сеанс можно перетащить на свободный ПК — пересадка
+        const pc = state.pcs.find(p => p.id === pcId);
+        if (!pc || pc.status !== 'active') { e.preventDefault(); return; }
+        state.moveFrom = pcId;
+        e.dataTransfer.effectAllowed = 'move';
+        document.getElementById('club-map-grid')?.classList.add('moving');
+        return;
+      }
       state.draggedPcId = pcId;
       e.dataTransfer.effectAllowed = 'move';
       setTimeout(() => {
@@ -755,6 +793,8 @@
     }
 
     function onPcDragEnd(e) {
+      state.moveFrom = null;
+      document.getElementById('club-map-grid')?.classList.remove('moving');
       if (state.draggedPcId) {
         const el = document.getElementById(`card-${state.draggedPcId}`);
         if (el) el.classList.remove('dragging-card');
@@ -763,7 +803,13 @@
       document.querySelectorAll('.drag-over-slot').forEach(el => el.classList.remove('drag-over-slot'));
     }
 
+    // свободный ПК, на который можно пересадить (id карточки: card-pc-5)
+    function moveTarget(el) {
+      const pc = state.pcs.find(p => 'card-' + p.id === el.id);
+      return pc && pc.status === 'free' && pc.isOnline && pc.id !== state.moveFrom ? pc : null;
+    }
     function onSlotDragOver(e) {
+      if (state.moveFrom && !moveTarget(e.currentTarget)) return; // сюда пересадить нельзя
       e.preventDefault();
       e.currentTarget.classList.add('drag-over-slot');
     }
@@ -775,6 +821,12 @@
     function onSlotDrop(e, targetSlot) {
       e.preventDefault();
       e.currentTarget.classList.remove('drag-over-slot');
+      if (state.moveFrom) {
+        const to = moveTarget(e.currentTarget), from = state.moveFrom;
+        onPcDragEnd(e);
+        if (to) confirmMove(from, to.id);
+        return;
+      }
       if (!state.draggedPcId) return;
 
       const draggedPc = state.pcs.find(p => p.id === state.draggedPcId);
@@ -795,6 +847,35 @@
 
 
 
+
+    // --- Пересадка игрока на другой ПК ---
+    function openMoveModal(fromId) {
+      const from = state.pcs.find(p => p.id === fromId); if (!from) return;
+      const free = state.pcs.filter(p => p.status === 'free' && p.isOnline && p.id !== fromId);
+      const zones = [...new Set(free.map(p => p.zone))];
+      openInfoModal('Пересадить: ' + from.hostName + (from.client ? ', ' + from.client : ''),
+        free.length ? `<p class="text-sm text-vx-ink2 -mt-1">Выберите свободный компьютер. Плашку можно и просто перетащить на карте.</p>`
+          + zones.map(z => `<div><div class="lbl">${esc(z)}</div><div class="flex flex-wrap gap-1.5">${free.filter(p => p.zone === z)
+            .map(p => `<button type="button" onclick="confirmMove('${fromId}', '${p.id}')" class="btn sm num">${esc(p.hostName)}</button>`).join('')}</div></div>`).join('')
+          : '<p>Свободных компьютеров на связи нет.</p>');
+    }
+    async function confirmMove(fromId, toId) {
+      const from = state.pcs.find(p => p.id === fromId), to = state.pcs.find(p => p.id === toId);
+      if (!from || !to || !from.sessionId) return;
+      try {
+        const url = '/api/sessions/' + from.sessionId + '/move';
+        const d = await api(url, { method: 'POST', body: JSON.stringify({ pc_id: to.apiId, dry_run: true }) });
+        const what = d.open
+          ? (Math.round(d.old_rate) === Math.round(d.new_rate) ? 'Цена не меняется.' : `Цена часа: ${money(d.old_rate)} → <b>${money(d.new_rate)} сом</b> с момента пересадки.`)
+          : (d.old_left === d.new_left ? `Осталось ${fmtShort(d.new_left)}, время не меняется.` : `Осталось ${fmtShort(d.old_left)} → <b>${fmtShort(d.new_left)}</b> по цене «${esc(to.zone)}».`);
+        openSectionModal('Пересадить ' + from.hostName + ' → ' + to.hostName,
+          `<p>${esc(from.client || 'Гость')} пересаживается на <b>${esc(to.hostName)}</b>. ${what}</p>`
+          + (d.warning ? `<p class="text-sm text-vx-bad">${esc(d.warning)}</p>` : ''),
+          () => api(url, { method: 'POST', body: JSON.stringify({ pc_id: to.apiId }) }).then(() => {
+            if (state.selectedPcId === fromId) state.selectedPcId = toId;
+          }), 'Пересадить');
+      } catch (err) { showToast(err.message, 'info'); }
+    }
 
     // --- Правая колонка: что требует внимания ---
     const desk = { unpaid: [], shift: null, loaded: false };
@@ -852,6 +933,7 @@
             ${pc.open ? '' : `<button onclick="openSessionModal('${pc.id}', true)" class="btn main col-span-2">Продлить</button>`}
             <button onclick="togglePcPause('${pc.id}')" class="btn">${pc.paused ? 'Продолжить' : 'Пауза'}</button>
             <button onclick="endPcSession('${pc.id}')" class="btn bad">Завершить</button>
+            <button onclick="openMoveModal('${pc.id}')" class="btn col-span-2" title="Или перетащите плашку на свободный ПК">Пересадить</button>
           </div>` : `
           <div class="mb-4">${state_}${pc.lastSessionSeconds > 0 ? `<div class="text-sm text-vx-ink2">Последний сеанс: ${fmtShort(pc.lastSessionSeconds)}, ${money(pc.lastSessionAmount)} сом, до ${fmtClock(pc.lastSessionEndedAt)}</div>` : ''}</div>
           <div class="grid grid-cols-2 gap-2">
@@ -1042,7 +1124,7 @@
     }
     // Оплата открытого тарифа после завершения
     function openDueModal(sessionId, due, title) {
-      const methods = [{ v: 'cash', l: 'Наличные' }, { v: 'card', l: 'Карта' }];
+      const methods = [{ v: 'cash', l: 'Наличные' }, { v: 'card', l: 'Карта' }, { v: 'balance', l: 'С баланса клиента' }, { v: 'bonus', l: 'Бонусами клиента' }];
       if (isAdminPlus()) methods.push({ v: 'writeoff', l: 'Списать долг' });
       openSectionModal('К оплате: ' + money(due) + ' сом · ' + title, fs('method', 'Способ оплаты', methods, 'cash'),
         d => api('/api/sessions/' + sessionId + '/pay', { method: 'POST', body: JSON.stringify({ method: d.method }) }), 'Оплачено');
@@ -1103,11 +1185,12 @@
       $('session-submit').textContent = extend ? 'Продлить' : 'Запустить';
       $('session-client-wrap').classList.toggle('hidden', extend);
       $('session-client-select').innerHTML = '<option value="0">Гость</option>' + (cl.clients || []).map(c => `<option value="${c.id}">${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''} (${money(c.balance)})</option>`).join('');
-      $('session-tariff-select').innerHTML = `<option value="0" data-kind="pc">${extend ? 'Поминутно' : 'По тарифу ПК'}</option>` + (cache.tariffs || [])
+      $('session-tariff-select').innerHTML = `<option value="0" data-kind="pc">${extend ? 'Поминутно' : 'По цене зоны'}</option>` + (cache.tariffs || [])
         .filter(t => t.active && !(extend && t.kind === 'open'))
         .map(t => `<option value="${t.id}" data-kind="${esc(t.kind)}">${esc(t.name)}${t.kind === 'open' ? ' — оплата в конце' : ''}</option>`).join('');
       $('session-presets').innerHTML = (st.duration_presets || []).map(p => `<button type="button" onclick="setSessionMinutes(${Number(p.minutes) || 0})" class="btn sm">${esc(p.label)}</button>`).join('');
       $('session-method').value = 'cash';
+      $('session-promo').value = '';
       $('session-modal').classList.remove('hidden');
       setSessionMinutes(60);
     }
@@ -1119,7 +1202,8 @@
     function sessionForm() {
       const v = id => document.getElementById(id).value;
       return { pc_id: sessionCtx.pc.apiId, tariff_id: Number(v('session-tariff-select')) || 0, client_id: Number(v('session-client-select')) || 0,
-        minutes: parseInt(v('session-minutes'), 10) || 0, amount: parseFloat(v('session-amount')) || 0, method: v('session-method') };
+        minutes: parseInt(v('session-minutes'), 10) || 0, amount: parseFloat(v('session-amount')) || 0, method: v('session-method'),
+        promo_code: v('session-promo').trim() };
     }
     let quoteSeq = 0;
     async function refreshQuote() {
@@ -1134,7 +1218,8 @@
         if (seq !== quoteSeq) return;
         $('session-time-wrap').classList.toggle('hidden', q.open || kind === 'package');
         $('session-method-wrap').classList.toggle('hidden', q.open);
-        out.textContent = q.open ? `${money(q.per_hour)} сом/час, оплата в конце` : `${money(q.amount)} сом за ${fmtShort(q.seconds)}`;
+        out.innerHTML = (q.open ? `${money(q.per_hour)} сом/час, оплата в конце` : `${money(q.amount)} сом за ${fmtShort(q.seconds)}`)
+          + (q.discount?.percent > 0 ? `<div class="text-sm font-normal text-vx-ink2">скидка ${q.discount.percent}%: ${esc(q.discount.reason)}</div>` : '');
       } catch (e) { if (seq === quoteSeq) out.textContent = e.message; }
     }
 
@@ -1147,16 +1232,14 @@
       e.preventDefault();
       if (!sessionCtx) return;
       const btn = document.getElementById('session-submit');
-      const { pc, extend, booking } = sessionCtx, f = sessionForm();
+      const { pc, extend } = sessionCtx, f = sessionForm();
       if (document.getElementById('session-time-wrap').classList.contains('hidden')) { f.minutes = 0; f.amount = 0; }
       btn.disabled = true;
       api(extend ? '/api/sessions/' + pc.sessionId + '/add-time' : '/api/sessions', { method: 'POST', body: JSON.stringify(f) })
         .then(r => {
           closeSessionModal();
           showToast((extend ? 'Сеанс продлён' : 'Сеанс запущен') + (r.amount ? ' · ' + money(r.amount) + ' сом' : ''), 'success');
-          if (booking) { // бронь исполнена
-            api('/api/bookings/' + booking.apiId, { method: 'PUT', body: JSON.stringify({ pc_id: booking.apiPcId, client: booking.client, phone: booking.phone, start_at: booking.startAt, end_at: booking.startAt + booking.duration * 60, kind: 'gray', status: 'done' }) }).then(refreshData);
-          } else if (r.warning) showToast(r.warning, 'info');
+          if (r.warning) showToast(r.warning, 'info');
           refreshData();
         })
         .catch(err => showToast(err.message, 'info'))
@@ -1379,41 +1462,61 @@
       startSelect.innerHTML = timeOpts;
     }
 
-    function openBookingModal(pcId = '', bookingId = null, startMin = 60) {
+    async function openBookingModal(pcId = '', bookingId = null, startMin = 60) {
       populateModalSelects();
-      const modal = document.getElementById('booking-modal');
-      const title = document.getElementById('booking-modal-title');
-      const editIdInput = document.getElementById('booking-edit-id');
-      const editActions = document.getElementById('booking-edit-actions');
-
-      if (bookingId) {
-        const b = state.bookings.find(item => item.id === bookingId);
-        if (!b) return;
-        title.textContent = `Бронь: ${b.client}`;
-        editIdInput.value = b.id;
-        document.getElementById('booking-pc-select').value = b.pcId;
-        document.getElementById('booking-type-select').value = b.type;
-        document.getElementById('booking-client-input').value = b.client;
-        document.getElementById('booking-phone-input').value = b.phone || '';
+      const $ = id => document.getElementById(id);
+      const [cl, st] = await Promise.all([api('/api/clients').catch(() => ({ clients: [] })), cache.settings ? cache.settings : api('/api/settings').catch(() => ({}))]);
+      cache.clients = cl.clients || [];
+      cache.settings = st;
+      $('booking-account-select').innerHTML = '<option value="0">Гость (без аккаунта)</option>'
+        + cache.clients.map(c => `<option value="${c.id}">${esc(c.name)}${c.phone ? ' · ' + esc(c.phone) : ''} · баланс ${money(c.balance)}</option>`).join('');
+      $('booking-rules').textContent = `ПК держится за ${st.booking_hold_minutes ?? 15} мин до начала`
+        + (st.booking_noshow_minutes > 0 ? `, бронь снимается через ${st.booking_noshow_minutes} мин неявки` + (st.booking_noshow_refund ? ' (предоплата — на баланс).' : ' (предоплата остаётся клубу).') : '.');
+      $('booking-prepay-input').value = '';
+      $('booking-prepay-method').value = 'cash';
+      const b = bookingId ? state.bookings.find(item => item.id === bookingId) : null;
+      if (bookingId && !b) return;
+      if (b) {
+        $('booking-modal-title').textContent = `Бронь: ${b.client}`;
+        $('booking-edit-id').value = b.id;
+        $('booking-pc-select').value = b.pcId;
+        $('booking-type-select').value = b.type;
+        $('booking-account-select').value = String(b.clientId || 0);
+        $('booking-client-input').value = b.client;
+        $('booking-phone-input').value = b.phone || '';
+        $('booking-note-input').value = b.note || '';
         const at = new Date(b.startAt * 1000);
         setExactOption('booking-start-select', at.getHours() * 60 + at.getMinutes(), formatTimelineMinutes);
         setExactOption('booking-duration-select', b.duration, m => (m / 60).toFixed(1).replace('.0', '') + ' ч');
-        editActions.classList.remove('hidden');
-        editActions.classList.add('flex');
+        $('booking-edit-actions').classList.remove('hidden');
+        $('booking-edit-actions').classList.add('flex');
       } else {
-        title.textContent = 'Создать новую бронь';
-        editIdInput.value = '';
-        document.getElementById('booking-pc-select').value = pcId || (state.pcs[0]?.id || '');
-        document.getElementById('booking-type-select').value = 'blue';
-        document.getElementById('booking-client-input').value = '';
-        document.getElementById('booking-phone-input').value = '';
-        document.getElementById('booking-start-select').value = startMin;
-        document.getElementById('booking-duration-select').value = '120';
-        editActions.classList.add('hidden');
-        editActions.classList.remove('flex');
+        $('booking-modal-title').textContent = 'Новая бронь';
+        $('booking-edit-id').value = '';
+        $('booking-pc-select').value = pcId || (state.pcs[0]?.id || '');
+        $('booking-type-select').value = 'blue';
+        $('booking-account-select').value = '0';
+        $('booking-client-input').value = '';
+        $('booking-phone-input').value = '';
+        $('booking-note-input').value = '';
+        $('booking-start-select').value = startMin;
+        $('booking-duration-select').value = '120';
+        $('booking-edit-actions').classList.add('hidden');
+        $('booking-edit-actions').classList.remove('flex');
       }
-
-      modal.classList.remove('hidden');
+      onBookingAccount(b);
+      $('booking-modal').classList.remove('hidden');
+    }
+    // предоплата — только клиенту с аккаунтом: при отмене она вернётся ему на баланс
+    function onBookingAccount(b) {
+      const $ = id => document.getElementById(id);
+      const id = Number($('booking-account-select').value) || 0;
+      const c = cache.clients.find(x => x.id === id);
+      if (c && !(b && b.clientId === id)) { $('booking-client-input').value = c.name; $('booking-phone-input').value = c.phone || ''; }
+      $('booking-prepay-wrap').classList.toggle('hidden', !id);
+      if (!b || !b.id) b = state.bookings.find(x => x.id === $('booking-edit-id').value);
+      const paid = b && b.clientId === id ? b.prepaid : 0;
+      $('booking-prepaid-info').textContent = paid > 0 ? `Уже внесено: ${money(paid)} сом. Можно добавить ещё.` : '';
     }
 
     // выбрать значение, добавив его в список, если такого нет
@@ -1432,6 +1535,10 @@
       const editId = document.getElementById('booking-edit-id').value;
       const pcId = document.getElementById('booking-pc-select').value;
       const type = document.getElementById('booking-type-select').value;
+      const clientId = Number(document.getElementById('booking-account-select').value) || 0;
+      const prepay = clientId ? parseFloat(document.getElementById('booking-prepay-input').value) || 0 : 0;
+      const prepayMethod = document.getElementById('booking-prepay-method').value;
+      const note = document.getElementById('booking-note-input').value.trim();
       const client = document.getElementById('booking-client-input').value.trim();
       const phone = document.getElementById('booking-phone-input').value.trim();
       const startMin = parseInt(document.getElementById('booking-start-select').value, 10);
@@ -1441,7 +1548,8 @@
       const date = edited ? new Date(edited.startAt * 1000) : state.bookingDate;
       const startAt = Math.floor(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 1000) + startMin * 60;
       const endAt = startAt + duration * 60;
-      const body = { pc_id: Number(pcId.replace('pc-', '')), client, phone, start_at: startAt, end_at: endAt, kind: type, status: 'active' };
+      if (!clientId && !client && !phone) return showToast('Укажите клиента, имя или телефон', 'info');
+      const body = { pc_id: Number(pcId.replace('pc-', '')), client_id: clientId, client, phone, note, start_at: startAt, end_at: endAt, kind: type, prepay, prepay_method: prepayMethod };
 
       (editId
         ? api('/api/bookings/' + editId.replace('b-', ''), { method: 'PUT', body: JSON.stringify(body) })
@@ -1460,15 +1568,30 @@
         .then(() => { closeBookingModal(); showToast('Бронь удалена', 'info'); refreshData(); });
     }
 
-    // Перевод брони в активный сеанс на «Карте клуба»
+    function cancelCurrentBooking() {
+      const b = state.bookings.find(item => item.id === document.getElementById('booking-edit-id').value);
+      if (!b || !confirm('Отменить бронь «' + b.client + '»?' + (b.prepaid > 0 ? '\nПредоплата ' + money(b.prepaid) + ' сом вернётся на баланс клиента.' : ''))) return;
+      api('/api/bookings/' + b.apiId + '/cancel', { method: 'POST' })
+        .then(() => { closeBookingModal(); showToast('Бронь отменена' + (b.prepaid > 0 ? ', предоплата на балансе' : ''), 'info'); refreshData(); })
+        .catch(err => showToast(err.message, 'info'));
+    }
+
+    // «Клиент пришёл»: предоплата уходит на баланс, бронь исполнена, сразу открывается посадка
     async function seatClientFromBooking() {
       const b = state.bookings.find(item => item.id === document.getElementById('booking-edit-id').value);
       if (!b) return;
+      try { await api('/api/bookings/' + b.apiId + '/arrive', { method: 'POST' }); } catch (err) { return showToast(err.message, 'info'); }
       closeBookingModal();
       switchTab('map');
+      await refreshData();
+      const pc = state.pcs.find(p => p.id === b.pcId);
+      if (!pc || pc.status !== 'free') return showToast('Бронь отмечена. ' + (pc ? pc.hostName + ' сейчас занят — посадите за другой ПК.' : ''), 'info');
       await openSessionModal(b.pcId);
+      if (b.clientId) {
+        document.getElementById('session-client-select').value = String(b.clientId);
+        if (b.prepaid > 0) document.getElementById('session-method').value = 'balance';
+      }
       setSessionMinutes(b.duration);
-      sessionCtx.booking = b;
     }
 
     // =========================================================================
@@ -1575,21 +1698,23 @@
           <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(c.name)}</div><div class="text-xs text-vx-ink2">${esc(c.phone || '—')}</div></td>
           <td class="px-4 py-3 text-vx-ink">${money(c.balance)} сом</td>
           <td class="px-4 py-3 text-vx-ink2">${c.bonus_points || 0}</td>
+          <td class="px-4 py-3"><div class="text-vx-ink">${esc(c.level || '—')}</div><div class="text-xs text-vx-ink2">${money(c.spent)} сом</div></td>
           <td class="px-4 py-3 text-vx-ink2">${c.discount_percent ? c.discount_percent + '%' : '—'}</td>
           <td class="px-4 py-3">${rowBtns([
             btnPrimary('Пополнить', `depositClient(${c.id})`),
             btnGhost('Бонусы', `useBonusClient(${c.id})`),
+            btnGhost('Промокод', `promoClient(${c.id})`),
             ...(manage ? [btnGhost('Изменить', `editClient(${c.id})`), btnDanger('Удалить', `deleteClient(${c.id})`)] : [])
           ])}</td>
         </tr>`).join('');
-      el.innerHTML = sectionHeader(q ? 'Клиенты: «' + esc(q) + '»' : 'Клиенты', manage ? 'addClient()' : null) + tbl(['Клиент', 'Баланс', 'Бонусы', 'Скидка', ''], rows || emptyRow(5));
+      el.innerHTML = sectionHeader(q ? 'Клиенты: «' + esc(q) + '»' : 'Клиенты', manage ? 'addClient()' : null) + tbl(['Клиент', 'Баланс', 'Бонусы', 'Уровень · заплатил', 'Личная скидка', ''], rows || emptyRow(6));
     }
     function clientForm(c, isEdit) {
       return fi('name', 'Имя', c?.name)
         + fi('phone', 'Телефон', c?.phone)
         + fi('password', isEdit ? 'Новый пароль (пусто = не менять)' : 'Пароль', null, { type: 'password' })
         + (isEdit ? '' : fi('balance', 'Начальный баланс', c?.balance, { type: 'number' }) + fi('bonus_points', 'Бонусные баллы', c?.bonus_points, { type: 'number', int: true }))
-        + fi('discount_percent', 'Скидка %', c?.discount_percent, { type: 'number' })
+        + fi('discount_percent', 'Личная скидка % (действует самая большая из скидок)', c?.discount_percent, { type: 'number' })
         + ft('notes', 'Заметки', c?.notes);
     }
     function addClient() {
@@ -1614,6 +1739,11 @@
           return api('/api/clients/' + id + '/deposit', { method: 'POST', body: JSON.stringify({ amount: amt, method: d.method }) });
         });
     }
+    function promoClient(id) {
+      const c = cache.clients.find(x => x.id === id); if (!c) return;
+      openSectionModal('Промокод: ' + c.name, fi('code', 'Код, который даёт бонусы', ''),
+        d => api('/api/clients/' + id + '/promo', { method: 'POST', body: JSON.stringify({ code: d.code }) }).then(r => showToast('Начислено ' + r.points + ' бонусов', 'success')), 'Применить');
+    }
     function useBonusClient(id) {
       const c = cache.clients.find(x => x.id === id); if (!c) return;
       openSectionModal('Бонусы на баланс: ' + c.name + ' (доступно: ' + c.bonus_points + ')',
@@ -1625,21 +1755,67 @@
         });
     }
 
-    // --- Тарифы ---
+    // --- Тарифы и зоны ---
+    async function loadZones() { cache.zones = (await api('/api/zones')).zones || []; return cache.zones; }
     async function renderTariffs(el) {
-      const r = await api('/api/tariffs');
+      const [r] = await Promise.all([api('/api/tariffs'), loadZones()]);
       cache.tariffs = r.tariffs || [];
       const manage = isAdminPlus();
       const kindLabel = { hourly: 'Почасовой', package: 'Пакет', open: 'Открытый' };
+      const zoneName = id => cache.zones.find(z => z.id === +id)?.name || '';
+      const zonePrices = t => Object.entries(t.prices || {}).filter(([id]) => zoneName(id))
+        .map(([id, v]) => `${esc(zoneName(id))}: ${money(v)}`).join(' · ');
+      const zrows = cache.zones.map(z => `
+        <tr class="border-t border-vx-line/50 hover:bg-vx-ink/5">
+          <td class="px-4 py-3 font-medium text-vx-ink">${esc(z.name)}</td>
+          <td class="px-4 py-3 text-vx-ink">${z.price_per_hour > 0 ? money(z.price_per_hour) + ' сом/час' : '<span class="text-vx-ink2">цена по умолчанию</span>'}</td>
+          <td class="px-4 py-3 text-vx-ink2">${z.pcs}</td>
+          <td class="px-4 py-3">${manage ? rowBtns([btnGhost('Изменить', `editZone(${z.id})`), btnDanger('Удалить', `deleteZone(${z.id})`)]) : ''}</td>
+        </tr>`).join('');
       const rows = cache.tariffs.map(t => `
         <tr class="border-t border-vx-line/50 hover:bg-vx-ink/5">
           <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(t.name)}</div>${t.description ? `<div class="text-xs text-vx-ink2">${esc(t.description)}</div>` : ''}</td>
-          <td class="px-4 py-3"><span class="${t.active ? 'chip' : 'chip'}">${kindLabel[t.kind] || t.kind}</span></td>
-          <td class="px-4 py-3 text-vx-ink">${t.kind === 'package' ? '—' : money(t.price_per_hour || t.price_per_minute * 60) + ' сом/час'}${t.kind === 'open' ? ' · пост-оплата' : ''}</td>
-          <td class="px-4 py-3 text-vx-ink2">${t.kind === 'package' ? (Math.round(t.duration_minutes / 60 * 10) / 10 + ' ч · ' + money(t.package_price) + ' сом') : '—'}</td>
+          <td class="px-4 py-3"><span class="chip">${kindLabel[t.kind] || t.kind}</span>${t.active ? '' : ' <span class="text-xs text-vx-ink2">выключен</span>'}</td>
+          <td class="px-4 py-3 text-vx-ink">${t.kind === 'package'
+            ? Math.round(t.duration_minutes / 60 * 10) / 10 + ' ч · ' + money(t.package_price) + ' сом'
+            : money(t.price_per_hour || t.price_per_minute * 60) + ' сом/час' + (t.kind === 'open' ? ' · оплата в конце' : '')}</td>
+          <td class="px-4 py-3 text-vx-ink2 text-sm">${zonePrices(t) || '—'}</td>
           <td class="px-4 py-3">${manage ? rowBtns([btnGhost('Изменить', `editTariff(${t.id})`), btnDanger('Удалить', `deleteTariff(${t.id})`)]) : ''}</td>
         </tr>`).join('');
-      el.innerHTML = sectionHeader('Тарифы', manage ? 'addTariff()' : null) + tbl(['Название', 'Тип', 'Цена за час', 'Пакет', ''], rows || emptyRow(5));
+      el.innerHTML = `<div class="flex items-center justify-between gap-4 mb-2"><h2 class="text-[28px] leading-tight font-semibold">Зоны</h2>${manage ? '<button onclick="addZone()" class="btn main">Добавить зону</button>' : ''}</div>
+        <p class="text-sm text-vx-ink2 mb-4">Цена часа в зоне действует, когда тариф не выбран: при самостоятельном входе игрока и по умолчанию при посадке.</p>`
+        + tbl(['Зона', 'Цена часа', 'ПК', ''], zrows || emptyRow(4))
+        + `<div class="h-10"></div>` + sectionHeader('Тарифы и пакеты', manage ? 'addTariff()' : null)
+        + tbl(['Название', 'Тип', 'Цена', 'Своя цена в зонах', ''], rows || emptyRow(5));
+    }
+    function zoneForm(z) {
+      return fi('name', 'Название', z?.name, { placeholder: 'VIP' })
+        + fi('price_per_hour', 'Цена часа, сом (0 — цена по умолчанию из настроек)', z?.price_per_hour, { type: 'number' })
+        + fi('sort', 'Порядок в списке', z?.sort ?? cache.zones.length, { type: 'number', int: true });
+    }
+    function addZone() { openSectionModal('Новая зона', zoneForm(), d => api('/api/zones', { method: 'POST', body: JSON.stringify(d) })); }
+    function editZone(id) {
+      const z = cache.zones.find(x => x.id === id); if (!z) return;
+      openSectionModal('Зона: ' + z.name, zoneForm(z), d => api('/api/zones/' + id, { method: 'PUT', body: JSON.stringify(d) }));
+    }
+    function deleteZone(id) {
+      const z = cache.zones.find(x => x.id === id); if (!z) return;
+      if (!confirm('Удалить зону «' + z.name + '»?')) return;
+      api('/api/zones/' + id, { method: 'DELETE' }).then(() => { showToast('Зона удалена', 'info'); renderSection('tariffs'); }).catch(err => showToast(err.message, 'info'));
+    }
+    // цены тарифа по зонам: пустое поле — как основная цена
+    function zonePriceFields(t) {
+      if (cache.zones.length < 2) return '';
+      return `<div><div class="lbl">Своя цена в зоне (пусто — основная)</div><div class="grid grid-cols-2 gap-2">${cache.zones.map(z =>
+        `<label class="text-sm">${esc(z.name)}<input data-zone-price="${z.id}" inputmode="decimal" value="${t?.prices?.[z.id] ?? ''}" class="field mt-1"></label>`).join('')}</div></div>`;
+    }
+    function collectZonePrices() {
+      const out = {};
+      document.querySelectorAll('[data-zone-price]').forEach(el => {
+        const v = el.value.trim().replace(',', '.');
+        if (v !== '' && !isNaN(+v)) out[el.dataset.zonePrice] = +v;
+      });
+      return out;
     }
     function toggleTariffKind() {
       const kind = document.getElementById('tariff-kind')?.value;
@@ -1667,13 +1843,14 @@
             ${fi('duration_minutes', 'Длительность (мин)', t?.duration_minutes, { type: 'number', int: true })}
             ${fi('package_price', 'Цена пакета (сом)', t?.package_price, { type: 'number' })}
           </div>`
+        + zonePriceFields(t)
         + ft('description', 'Описание', t?.description)
         + fc('active', 'Активен', t ? t.active : true);
     }
-    function addTariff() { openSectionModal('Новый тариф', tariffForm(), d => api('/api/tariffs', { method: 'POST', body: JSON.stringify(d) })); }
+    function addTariff() { openSectionModal('Новый тариф', tariffForm(), d => api('/api/tariffs', { method: 'POST', body: JSON.stringify({ ...d, prices: collectZonePrices() }) })); }
     function editTariff(id) {
       const t = cache.tariffs.find(x => x.id === id); if (!t) return;
-      openSectionModal('Тариф: ' + t.name, tariffForm(t), d => api('/api/tariffs/' + id, { method: 'PUT', body: JSON.stringify(d) }));
+      openSectionModal('Тариф: ' + t.name, tariffForm(t), d => api('/api/tariffs/' + id, { method: 'PUT', body: JSON.stringify({ ...d, prices: collectZonePrices() }) }));
     }
     function deleteTariff(id) {
       const t = cache.tariffs.find(x => x.id === id); if (!t) return;
@@ -1715,14 +1892,15 @@
       if (!confirm('Удалить товар «' + p.name + '»?')) return;
       api('/api/products/' + id, { method: 'DELETE' }).then(() => { showToast('Товар удалён', 'info'); renderSection('products'); }).catch(err => showToast(err.message, 'info'));
     }
-    function sellProduct(id) {
+    // продажа товара: покупатель необязателен — с ним начисляется кэшбэк, можно платить бонусами
+    async function sellProduct(id) {
       const p = cache.products.find(x => x.id === id); if (!p) return;
-      const v = prompt('Продажа «' + p.name + '» (осталось: ' + p.stock + '). Количество:');
-      if (v === null || v === '') return;
-      const method = confirm('Оплата наличными?\nОК — наличные, Отмена — карта') ? 'cash' : 'card';
-      api('/api/products/' + id + '/sell', { method: 'POST', body: JSON.stringify({ qty: parseInt(v, 10), method }) })
-        .then(r => { showToast('Продано: ' + r.product + ' ×' + r.qty + ' = ' + money(r.amount) + ' сом', 'success'); renderSection('products'); })
-        .catch(err => showToast(err.message, 'info'));
+      const cl = (await api('/api/clients').catch(() => ({ clients: [] }))).clients || [];
+      openSectionModal('Продажа: ' + p.name + ' · ' + money(p.price) + ' сом',
+        fi('qty', 'Количество (осталось ' + p.stock + ')', 1, { type: 'number', int: true })
+        + fs('method', 'Оплата', [{ v: 'cash', l: 'Наличные' }, { v: 'card', l: 'Карта' }, { v: 'bonus', l: 'Бонусами клиента' }], 'cash')
+        + fs('client_id', 'Покупатель (для кэшбэка)', [{ v: '0', l: 'Гость' }].concat(cl.map(c => ({ v: String(c.id), l: c.name + ' · ' + (c.bonus_points || 0) + ' бонусов' }))), '0'),
+        d => api('/api/products/' + id + '/sell', { method: 'POST', body: JSON.stringify({ qty: d.qty || 1, method: d.method, client_id: parseInt(d.client_id, 10) || 0 }) }), 'Продать');
     }
     function restockProduct(id) {
       const p = cache.products.find(x => x.id === id); if (!p) return;
@@ -1734,7 +1912,7 @@
 
     // --- Касса ---
     function txLabel(k) {
-      const m = { topup: 'Пополнение времени', package: 'Пакет', refund: 'Возврат', client_deposit: 'Пополнение клиента', balance_pay: 'Оплата с баланса', postpay: 'Оплата открытого тарифа', writeoff: 'Долг списан', bonus: 'Бонусы на баланс', opening: 'Открытие смены', closing: 'Закрытие смены' };
+      const m = { topup: 'Пополнение времени', package: 'Пакет', refund: 'Возврат', client_deposit: 'Пополнение клиента', balance_pay: 'Оплата с баланса', bonus_pay: 'Оплата бонусами', booking_hold: 'Предоплата брони с баланса', booking_release: 'Предоплата брони на баланс', postpay: 'Оплата открытого тарифа', writeoff: 'Долг списан', bonus: 'Бонусы на баланс', opening: 'Открытие смены', closing: 'Закрытие смены' };
       return m[k] || k;
     }
     function txRowHtml(t) {
@@ -1866,7 +2044,7 @@
           <td class="px-4 py-3 font-medium text-vx-ink">${money(s.amount)} сом</td>
         </tr>`).join('');
       el.innerHTML = `<h2 class="text-[28px] leading-tight font-semibold mb-5">Деньги</h2>${filters}
-        ${figs([['Выручка', money(tr.total_sales), 'сом', true], ['Наличные', money(tr.total_cash)], ['Карта', money(tr.total_card)], ['Время', money(tr.time_total)], ['Пополнения балансов', money(tr.deposit_total)], ['Товары', money(tr.goods_total)], ['Потрачено с балансов', money(tr.total_balance)]])}
+        ${figs([['Выручка', money(tr.total_sales), 'сом', true], ['Наличные', money(tr.total_cash)], ['Карта', money(tr.total_card)], ['Время', money(tr.time_total)], ['Пополнения балансов', money(tr.deposit_total)], ['Товары', money(tr.goods_total)], ['Потрачено с балансов', money(tr.total_balance)], ['Оплачено бонусами', money(tr.total_bonus)]])}
         <div class="text-sm font-semibold text-vx-ink mb-2">Операции</div>` + tbl(['Время', 'Операция', 'ПК', 'Сумма'], txRows || emptyRow(4)) + `
         <div class="text-sm font-semibold text-vx-ink mt-6 mb-2">Продажи товаров</div>` + tbl(['Время', 'Товар', 'Кол-во', 'Сумма'], saleRows || emptyRow(4));
     }
@@ -1915,7 +2093,7 @@
 
     // --- Компьютеры (ПК) ---
     async function renderPcs(el) {
-      const [r, tr] = await Promise.all([api('/api/pcs'), cache.tariffs.length ? Promise.resolve(null) : api('/api/tariffs').catch(() => null)]);
+      const [r, tr] = await Promise.all([api('/api/pcs'), cache.tariffs.length ? Promise.resolve(null) : api('/api/tariffs').catch(() => null), loadZones()]);
       cache.pcs = r.pcs || [];
       if (tr && tr.tariffs) cache.tariffs = tr.tariffs;
       const rows = cache.pcs.map(p => `
@@ -1923,7 +2101,7 @@
           <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(p.name)}</div><div class="text-xs text-vx-ink2">${esc(p.zone || '')}</div></td>
           <td class="px-4 py-3"><span class="${pcStatusBadge(p.status, p.session_paused)}">${pcStatusLabel(p.status, p.session_paused)}</span></td>
           <td class="px-4 py-3 text-vx-ink2">${p.client_name ? esc(p.client_name) : '—'}</td>
-          <td class="px-4 py-3 text-vx-ink2">${p.tariff_id ? (esc(cache.tariffs.find(t => t.id === p.tariff_id)?.name || '') || '#' + p.tariff_id) : 'по умолчанию'}</td>
+          <td class="px-4 py-3 text-vx-ink2">${p.tariff_id ? (esc(cache.tariffs.find(t => t.id === p.tariff_id)?.name || '') || '#' + p.tariff_id) : 'цена зоны'}</td>
           <td class="px-4 py-3">${rowBtns(!isAdminPlus() ? [] : [
             btnGhost('Изменить', `editPc(${p.id})`),
             btnGhost('Токен', `rotatePcToken(${p.id})`),
@@ -1935,18 +2113,20 @@
     function pcStatusLabel(status, paused) { if (paused) return 'Пауза'; return { busy: 'Занят', free: 'Свободен', offline: 'Выключен', reserved: 'Забронирован', maintenance: 'В обслуживании' }[status] || status; }
     function pcStatusBadge(status, paused) { return 'chip ' + (paused ? '' : { busy: 'play', maintenance: 'warn', reserved: 'warn' }[status] || ''); }
     function pcForm(p) {
-      const tariffOpts = [{ v: '0', l: 'По умолчанию' }].concat((cache.tariffs || []).map(t => ({ v: String(t.id), l: t.name })));
+      const tariffOpts = [{ v: '0', l: 'Цена зоны' }].concat((cache.tariffs || []).filter(t => t.kind !== 'package').map(t => ({ v: String(t.id), l: t.name })));
+      const zoneOpts = cache.zones.map(z => ({ v: String(z.id), l: z.name + (z.price_per_hour > 0 ? ' · ' + money(z.price_per_hour) + ' сом/час' : '') }));
       return fi('name', 'Название', p?.name)
-        + fi('zone', 'Зона', p?.zone, { placeholder: 'Основной зал' })
-        + fs('tariff_id', 'Тариф', tariffOpts, String(p?.tariff_id || 0))
+        + fs('zone_id', 'Зона', zoneOpts, String(p?.zone_id || cache.zones[0]?.id || ''))
+        + fs('tariff_id', 'Свой тариф ПК (обычно не нужен)', tariffOpts, String(p?.tariff_id || 0))
         + fi('mac', 'MAC-адрес (для Wake-on-LAN)', p?.mac, { placeholder: 'AA:BB:CC:DD:EE:FF' })
         + ft('comment', 'Комментарий', p?.comment)
         + ft('notes', 'Заметки', p?.notes)
         + `<div class="text-xs text-vx-ink2">Процессор, память, видеокарта и диски передаются агентом автоматически.</div>`;
     }
-    function addPc() {
+    async function addPc() {
+      if (!cache.zones.length) await loadZones().catch(() => {});
       openSectionModal('Новый компьютер', pcForm(),
-        d => api('/api/pcs', { method: 'POST', body: JSON.stringify({ name: d.name, zone: d.zone, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac }) })
+        d => api('/api/pcs', { method: 'POST', body: JSON.stringify({ name: d.name, zone_id: parseInt(d.zone_id, 10) || 0, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac }) })
           .then(r => { setTimeout(() => showAgentFile(r.id, d.name, r.agent_token), 60); }));
     }
     // Готовый agent.json: не нужно переписывать токен руками
@@ -1972,7 +2152,7 @@
     function editPc(id) {
       const p = cache.pcs.find(x => x.id === id); if (!p) return;
       openSectionModal('Компьютер: ' + p.name, pcForm(p),
-        d => api('/api/pcs/' + id, { method: 'PUT', body: JSON.stringify({ name: d.name, zone: d.zone, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac, comment: d.comment, notes: d.notes }) }));
+        d => api('/api/pcs/' + id, { method: 'PUT', body: JSON.stringify({ name: d.name, zone_id: parseInt(d.zone_id, 10) || 0, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac, comment: d.comment, notes: d.notes }) }));
     }
     function deletePc(id) {
       const p = cache.pcs.find(x => x.id === id); if (!p) return;
@@ -2000,6 +2180,10 @@
             + fi('max_minutes', 'Макс. лимит сессии (мин, 0 = без лимита)', s.max_minutes, { type: 'number', int: true })
             + fi('bonus_rate', 'Бонусная ставка (0.05 = 5%)', s.bonus_rate, { type: 'number' })
             + fc('require_shift', 'Требовать открытую смену для продаж', s.require_shift))}
+          ${card('Брони',
+            fi('booking_hold_minutes', 'Держать ПК до начала брони, мин', s.booking_hold_minutes, { type: 'number', int: true })
+            + fi('booking_noshow_minutes', 'Снимать бронь, если не пришёл, через мин (0 — не снимать)', s.booking_noshow_minutes, { type: 'number', int: true })
+            + fc('booking_noshow_refund', 'При неявке возвращать предоплату на баланс', s.booking_noshow_refund))}
           ${card('Быстрые кнопки времени (формат: название|минуты)',
             ft('duration_presets', 'Например:\n1 час|60\n2 часа|120', presets))}
           ${card('Telegram-уведомления',
@@ -2072,6 +2256,9 @@
         telegram_bot_token: g('telegram_bot_token'),
         telegram_chat_id: g('telegram_chat_id'),
         notify_low_minutes: parseInt(g('notify_low_minutes'), 10) || 0,
+        booking_hold_minutes: parseInt(g('booking_hold_minutes'), 10) || 0,
+        booking_noshow_minutes: parseInt(g('booking_noshow_minutes'), 10) || 0,
+        booking_noshow_refund: gb('booking_noshow_refund'),
         duration_presets
       }) });
       showToast('Настройки сохранены', 'success');
@@ -2214,25 +2401,102 @@
     }
 
     // --- Лояльность ---
+    const DAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+    const hhmm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    function promoTerms(p) {
+      if (p.kind === 'happy_hours') {
+        const days = !p.days || p.days.length === 7 ? 'каждый день' : [...p.days].map(d => DAYS[d - 1]).join(', ');
+        return `${days}, ${hhmm(p.from_min)}–${hhmm(p.to_min)} · скидка ${p.discount_percent}%`;
+      }
+      if (p.kind === 'code') return `код <b>${esc(p.code)}</b> · ` + (p.discount_percent > 0 ? `скидка ${p.discount_percent}% на сеанс` : `+${p.bonus_points} бонусов`);
+      return `+${p.bonus_percent}% бонусами от первого пополнения`;
+    }
     async function renderLoyalty(el) {
-      const [s, clients] = await Promise.all([
-        api('/api/settings').catch(() => ({})),
-        api('/api/clients').catch(() => ({ clients: [] }))
-      ]);
+      const [l, clients] = await Promise.all([api('/api/loyalty'), api('/api/clients').catch(() => ({ clients: [] }))]);
+      cache.loyalty = l;
       cache.clients = clients.clients || [];
-      const bonusRate = s.bonus_rate || 0;
-      const sorted = [...cache.clients].sort((a, b) => (b.bonus_points || 0) - (a.bonus_points || 0));
+      const manage = isAdminPlus();
       const totalBonus = cache.clients.reduce((a, c) => a + (c.bonus_points || 0), 0);
-      const rows = sorted.map(c => `
-        <tr class="border-t border-vx-line/50 hover:bg-vx-ink/5">
-          <td class="px-4 py-3 font-medium text-vx-ink">${esc(c.name)}</td>
-          <td class="px-4 py-3 text-vx-ink">${c.bonus_points || 0}</td>
-          <td class="px-4 py-3 text-vx-ink2">${money(c.balance)} сом</td>
-          <td class="px-4 py-3 text-vx-ink2">${c.discount_percent ? c.discount_percent + '%' : '—'}</td>
-        </tr>`).join('');
-      el.innerHTML = `<h2 class="text-[28px] leading-tight font-semibold mb-5">Бонусы</h2>
-        ${figs([['Начисляем с оплаты', (bonusRate * 100).toFixed(1), '%', true], ['Бонусов у клиентов', totalBonus], ['Клиентов', cache.clients.length]])}
-        <div class="text-sm font-semibold text-vx-ink mb-2">У кого больше всего</div>` + tbl(['Клиент', 'Бонусы', 'Баланс', 'Скидка'], rows || emptyRow(4));
+      const levels = (l.levels || []).map(x => `
+        <tr><td class="px-4 py-3 font-medium">${esc(x.name)}</td><td class="px-4 py-3">от ${money(x.min_spent)} сом</td>
+          <td class="px-4 py-3">${x.discount_percent ? x.discount_percent + '%' : '—'}</td><td class="px-4 py-3">${x.bonus_percent ? x.bonus_percent + '%' : 'общий'}</td>
+          <td class="px-4 py-3 text-vx-ink2">${cache.clients.filter(c => c.level === x.name).length}</td>
+          <td class="px-4 py-3">${manage ? rowBtns([btnGhost('Изменить', `editLevel(${x.id})`), btnDanger('Удалить', `deleteLevel(${x.id})`)]) : ''}</td></tr>`).join('');
+      const kinds = { happy_hours: 'Счастливые часы', code: 'Промокод', first_deposit: 'Первое пополнение' };
+      const promos = (l.promos || []).map(p => `
+        <tr class="${p.active ? '' : 'text-vx-ink2'}"><td class="px-4 py-3"><div class="font-medium">${esc(p.name)}</div><div class="text-xs text-vx-ink2">${kinds[p.kind] || p.kind}${p.active ? '' : ' · выключена'}</div></td>
+          <td class="px-4 py-3">${promoTerms(p)}</td>
+          <td class="px-4 py-3 text-vx-ink2">${p.uses}${p.max_uses ? ' из ' + p.max_uses : ''}</td>
+          <td class="px-4 py-3">${manage ? rowBtns([btnGhost('Изменить', `editPromo(${p.id})`), btnDanger('Удалить', `deletePromo(${p.id})`)]) : ''}</td></tr>`).join('');
+      const top = [...cache.clients].sort((a, b) => b.spent - a.spent).slice(0, 15).map(c => `
+        <tr><td class="px-4 py-3 font-medium">${esc(c.name)}</td><td class="px-4 py-3">${esc(c.level || '—')}</td><td class="px-4 py-3">${money(c.spent)} сом</td><td class="px-4 py-3">${c.bonus_points || 0}</td></tr>`).join('');
+      const happy = l.happy_now?.percent > 0 ? `Сейчас идёт «${l.happy_now.name}»: −${l.happy_now.percent}%` : 'нет';
+      el.innerHTML = `<h2 class="text-[28px] leading-tight font-semibold mb-5">Лояльность</h2>
+        ${figs([['Кэшбэк с оплаты', (l.bonus_rate * 100).toFixed(1).replace('.0', ''), '%', true], ['Бонусов у клиентов', totalBonus], ['Акция сейчас', happy]])}
+        <p class="text-sm text-vx-ink2 -mt-4 mb-6">Бонусы начисляются с оплаты наличными и картой: время, пополнения, товары (если выбран покупатель). 1 бонус = 1 сом: ими платят за время и товары или переводят на баланс. Скидки не складываются — действует самая большая.
+          ${manage ? '<button onclick="editBonusRate()" class="btn sm ml-2">Изменить кэшбэк</button>' : ''}</p>
+        <div class="flex items-center justify-between gap-4 mb-2"><h3 class="text-xl font-semibold">Уровни</h3>${manage ? '<button onclick="editLevel()" class="btn main">Добавить уровень</button>' : ''}</div>
+        <p class="text-sm text-vx-ink2 mb-3">Уровень растёт сам, по сумме, которую клиент заплатил за всё время.</p>
+        ${tbl(['Уровень', 'Порог', 'Скидка', 'Кэшбэк', 'Клиентов', ''], levels || emptyRow(6))}
+        <div class="flex items-center justify-between gap-4 mt-10 mb-3"><h3 class="text-xl font-semibold">Акции</h3>${manage ? `<div class="flex gap-2">
+          <button onclick="editPromo(0, 'happy_hours')" class="btn">Счастливые часы</button><button onclick="editPromo(0, 'code')" class="btn">Промокод</button>
+          <button onclick="editPromo(0, 'first_deposit')" class="btn">За первое пополнение</button></div>` : ''}</div>
+        ${tbl(['Акция', 'Условия', 'Использована', ''], promos || emptyRow(4))}
+        <h3 class="text-xl font-semibold mt-10 mb-3">Кто больше всех заплатил</h3>
+        ${tbl(['Клиент', 'Уровень', 'Заплатил', 'Бонусы'], top || emptyRow(4))}`;
+    }
+    function editBonusRate() {
+      openSectionModal('Кэшбэк', fi('pct', 'Процент бонусами с оплаты', ((cache.loyalty?.bonus_rate || 0) * 100).toFixed(1), { type: 'number' }),
+        d => api('/api/settings', { method: 'PUT', body: JSON.stringify({ bonus_rate: (d.pct || 0) / 100 }) }));
+    }
+    function editLevel(id) {
+      const x = (cache.loyalty?.levels || []).find(l => l.id === id);
+      openSectionModal(x ? 'Уровень: ' + x.name : 'Новый уровень',
+        fi('name', 'Название', x?.name, { placeholder: 'Серебро' })
+        + fi('min_spent', 'С какой суммы трат, сом', x?.min_spent, { type: 'number' })
+        + fi('discount_percent', 'Скидка на время, %', x?.discount_percent, { type: 'number' })
+        + fi('bonus_percent', 'Свой кэшбэк, % (0 — общий)', x?.bonus_percent, { type: 'number' }),
+        d => api(x ? '/api/levels/' + x.id : '/api/levels', { method: x ? 'PUT' : 'POST', body: JSON.stringify(d) }));
+    }
+    function deleteLevel(id) {
+      if (!confirm('Удалить уровень?')) return;
+      api('/api/levels/' + id, { method: 'DELETE' }).then(() => renderSection('loyalty')).catch(err => showToast(err.message, 'info'));
+    }
+    const toMin = v => { const m = /^(\d{1,2}):?(\d{2})?$/.exec((v || '').trim()); return m ? Math.min(1440, +m[1] * 60 + (+m[2] || 0)) : -1; };
+    const fromDate = v => v ? Math.floor(new Date(v + 'T00:00').getTime() / 1000) : 0;
+    const toDate = u => u ? new Date(u * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '';
+    function editPromo(id, kind) {
+      const p = (cache.loyalty?.promos || []).find(x => x.id === id);
+      kind = p?.kind || kind;
+      const title = { happy_hours: 'Счастливые часы', code: 'Промокод', first_deposit: 'Бонус за первое пополнение' }[kind];
+      const days = p?.days || '1234567';
+      const period = fi('starts', 'Действует с (необязательно)', toDate(p?.starts_at), { type: 'date' }) + fi('ends', 'по (необязательно)', toDate(p?.ends_at ? p.ends_at - 86400 : 0), { type: 'date' });
+      const body = kind === 'happy_hours'
+        ? fi('name', 'Название', p?.name, { placeholder: 'Утро буднего дня' }) + fi('discount_percent', 'Скидка на время, %', p?.discount_percent, { type: 'number' })
+          + `<div><div class="lbl">Дни</div><div class="flex flex-wrap gap-3">${DAYS.map((d, i) => `<label class="flex items-center gap-1.5"><input type="checkbox" data-day="${i + 1}" ${days.includes(String(i + 1)) ? 'checked' : ''}> ${d}</label>`).join('')}</div></div>`
+          + `<div class="grid grid-cols-2 gap-3">${fi('from', 'С (чч:мм)', p ? hhmm(p.from_min) : '10:00')}${fi('to', 'До (чч:мм)', p ? hhmm(p.to_min) : '14:00')}</div>` + period
+        : kind === 'code'
+          ? fi('code', 'Код', p?.code, { placeholder: 'START' }) + fi('name', 'Название (для себя)', p?.name)
+            + `<div class="grid grid-cols-2 gap-3">${fi('discount_percent', 'Скидка на сеанс, %', p?.discount_percent, { type: 'number' })}${fi('bonus_points', 'или бонусов', p?.bonus_points, { type: 'number', int: true })}</div>`
+            + fi('max_uses', 'Сколько раз всего (0 — без ограничений)', p?.max_uses, { type: 'number', int: true }) + period
+            + '<p class="text-sm text-vx-ink2">Каждый клиент может применить код один раз. Код на скидку вводят при посадке, на бонусы — в карточке клиента или в лаунчере.</p>'
+          : fi('bonus_percent', 'Бонус от суммы первого пополнения, %', p?.bonus_percent, { type: 'number' }) + period;
+      openSectionModal((p ? '' : 'Новая акция: ') + title, body + fc('active', 'Включена', p ? p.active : true), d => {
+        const out = { kind, name: d.name || '', code: d.code || '', discount_percent: d.discount_percent || 0, bonus_points: d.bonus_points || 0,
+          bonus_percent: d.bonus_percent || 0, max_uses: d.max_uses || 0, active: d.active,
+          starts_at: fromDate(d.starts), ends_at: d.ends ? fromDate(d.ends) + 86400 : 0 };
+        if (kind === 'happy_hours') {
+          out.days = [...document.querySelectorAll('[data-day]')].filter(x => x.checked).map(x => x.dataset.day).join('');
+          out.from_min = toMin(d.from); out.to_min = toMin(d.to);
+          if (out.from_min < 0 || out.to_min < 0) throw new Error('Время в формате 10:00');
+          if (!out.days) throw new Error('Выберите хотя бы один день');
+        }
+        return api(p ? '/api/promos/' + p.id : '/api/promos', { method: p ? 'PUT' : 'POST', body: JSON.stringify(out) });
+      });
+    }
+    function deletePromo(id) {
+      if (!confirm('Удалить акцию?')) return;
+      api('/api/promos/' + id, { method: 'DELETE' }).then(() => renderSection('loyalty')).catch(err => showToast(err.message, 'info'));
     }
 
     // --- Отзывы ---

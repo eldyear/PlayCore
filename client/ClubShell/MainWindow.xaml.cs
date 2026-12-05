@@ -350,8 +350,8 @@ public partial class MainWindow : Window
         SidebarTitle.Text = logged ? _status.ClientName : "Гость";
         SidebarTimerLabel.Text = _status.SessionOpen ? "играете" : "осталось";
         SidebarBalance.Text = _status.ClientBalance.ToString("0.##") + " сом";
-        SidebarBonus.Text = "бонусы: " + _status.ClientBonusPoints;
-        MoneyRow.Visibility = LogoutBtn.Visibility = logged ? Visibility.Visible : Visibility.Collapsed;
+        SidebarBonus.Text = "бонусы: " + _status.ClientBonusPoints + (string.IsNullOrEmpty(_status.ClientLevel) ? "" : " · " + _status.ClientLevel);
+        MoneyRow.Visibility = LogoutBtn.Visibility = TimeShopBtn.Visibility = logged ? Visibility.Visible : Visibility.Collapsed;
         RegisterBtn.Visibility = logged ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -492,8 +492,79 @@ public partial class MainWindow : Window
 
     private async void ShopBtn_Click(object sender, RoutedEventArgs e) => await OpenShopAsync();
 
+    // --- Покупка времени и пакетов (с баланса или бонусами) ---
+
+    private string _pay = "balance";
+
+    private void ShowPayRow(bool show)
+    {
+        PayRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        PayBalanceBtn.Content = "Баланс · " + _status.ClientBalance.ToString("0.##");
+        PayBonusBtn.Content = "Бонусы · " + _status.ClientBonusPoints;
+        PayBalanceBtn.Style = (Style)FindResource(_pay == "balance" ? "MainButton" : "SoftButton");
+        PayBonusBtn.Style = (Style)FindResource(_pay == "bonus" ? "MainButton" : "SoftButton");
+    }
+
+    private void PayBalance_Click(object sender, RoutedEventArgs e) { _pay = "balance"; ShowPayRow(true); }
+    private void PayBonus_Click(object sender, RoutedEventArgs e) { _pay = "bonus"; ShowPayRow(true); }
+
+    private async void TimeShopBtn_Click(object sender, RoutedEventArgs e) => await OpenTimeShopAsync();
+
+    private async Task OpenTimeShopAsync()
+    {
+        OffersResult r;
+        try { r = await _client.GetOffersAsync(); }
+        catch (Exception ex) { ShowToast(FriendlyError(ex)); return; }
+        _pay = "balance";
+        MenuTitle.Text = "Время и пакеты";
+        MenuBackBtn.Visibility = Visibility.Collapsed;
+        PromoRow.Visibility = Visibility.Visible;
+        PromoBox.Text = "";
+        ShowPayRow(true);
+        var info = new List<string>();
+        if (r.Level != null)
+        {
+            if (r.Level.Name.Length > 0) info.Add("Уровень «" + r.Level.Name + "»");
+            if (r.Level.DiscountNow > 0)
+                info.Add("скидка " + r.Level.DiscountNow.ToString("0.#") + "%" + (r.Level.DiscountReason.StartsWith("уровень") ? "" : " (" + r.Level.DiscountReason + ")"));
+            if (r.Level.Next.Length > 0) info.Add("до «" + r.Level.Next + "» осталось " + (r.Level.NextAt - r.Level.Spent).ToString("0") + " сом");
+            if (r.Level.CashbackPercent > 0) info.Add("кэшбэк " + r.Level.CashbackPercent.ToString("0.#") + "% с оплаты на кассе");
+        }
+        info.Add("Цена уже со скидкой. Пакет заменяет оплату по минутам, время добавляется к текущему.");
+        MenuInfo.Text = string.Join(" · ", info);
+        MenuInfo.Visibility = Visibility.Visible;
+        MenuList.ItemsSource = r.Offers.Select(o => new OfferVm
+        {
+            TariffId = o.TariffId, Minutes = o.Minutes,
+            // у пакета «Ночь» показываем длительность, у «3 часа» она уже в названии
+            Name = o.Package && !o.Name.Any(char.IsDigit) ? o.Name + " · " + FormatTime(o.Minutes * 60) : o.Name,
+            PriceLabel = o.Price.ToString("0.##") + " сом",
+        }).ToList();
+        if (r.Offers.Count == 0) ShowToast("Пакетов пока нет — пополнить время можно у администратора");
+        MenuView.Visibility = Visibility.Visible;
+    }
+
+    private async void PromoApply_Click(object sender, RoutedEventArgs e)
+    {
+        var code = PromoBox.Text.Trim();
+        if (code.Length == 0) return;
+        try
+        {
+            var pts = await _client.ApplyPromoAsync(code);
+            PromoBox.Text = "";
+            ShowToast("Начислено " + pts + " бонусов");
+            await PollOnceAsync();
+            ShowPayRow(true);
+        }
+        catch (Exception ex) { ShowToast(FriendlyError(ex)); }
+    }
+
     private async Task OpenShopAsync()
     {
+        _pay = "balance";
+        PromoRow.Visibility = Visibility.Collapsed;
+        MenuInfo.Visibility = Visibility.Collapsed;
+        ShowPayRow(_status.ClientId > 0);
         _shopProducts = await _client.GetProductsAsync();
         foreach (var p in _shopProducts)
             p.Category = string.IsNullOrWhiteSpace(p.Category) ? "Разное" : p.Category.Trim();
@@ -555,6 +626,26 @@ public partial class MainWindow : Window
             ShowProducts(cat.Name);
             return;
         }
+        if (b.Tag is OfferVm offer)
+        {
+            if (!offer.Armed)
+            {
+                foreach (var other in (MenuList.ItemsSource as IEnumerable<ProductVm>) ?? Array.Empty<ProductVm>()) other.Armed = false;
+                offer.Ask = _pay == "bonus" ? "Купить бонусами: " : "Купить: ";
+                offer.Armed = true;
+                return;
+            }
+            MenuView.Visibility = Visibility.Collapsed;
+            try
+            {
+                var resp = await _client.BuyTimeAsync(offer.TariffId, offer.Minutes, _pay);
+                var sec = resp.TryGetValue("seconds", out var s) ? s.GetInt64() : 0;
+                ShowToast("Куплено: " + FormatTime(sec) + ". Приятной игры!");
+                await PollOnceAsync();
+            }
+            catch (Exception ex) { ShowToast(FriendlyError(ex)); }
+            return;
+        }
         if (b.Tag is ProductVm vm)
         {
             var loggedIn = _status.ClientId > 0;
@@ -562,7 +653,7 @@ public partial class MainWindow : Window
             if (!vm.Armed)
             {
                 foreach (var other in (MenuList.ItemsSource as IEnumerable<ProductVm>) ?? Array.Empty<ProductVm>()) other.Armed = false;
-                vm.Ask = loggedIn ? "Купить за " : "Заказать за ";
+                vm.Ask = !loggedIn ? "Заказать за " : _pay == "bonus" ? "Бонусами " : "Купить за ";
                 vm.Armed = true;
                 return;
             }
@@ -572,7 +663,7 @@ public partial class MainWindow : Window
                 if (loggedIn)
                 {
                     // клиент — покупка с баланса
-                    var resp = await _client.BuyAsync(vm.Id);
+                    var resp = await _client.BuyAsync(vm.Id, 1, _pay);
                     var balance = resp.TryGetValue("balance", out var balEl) ? balEl.GetDouble().ToString("0.##") : "";
                     ShowToast("Куплено: " + vm.Name + (balance.Length > 0 ? " · баланс " + balance + " сом" : ""));
                 }
@@ -975,6 +1066,14 @@ public partial class MainWindow : Window
     private void ShowLockStatus()
     {
         if (_status.Paused) ShowLockText(_status.PcName, "Сеанс на паузе", "Время не идёт. Продолжить можно у администратора.", "Play");
+        else if (_status.Booking is { } b)
+        {
+            var at = DateTimeOffset.FromUnixTimeSeconds(b.StartAt).ToLocalTime().ToString("HH:mm");
+            var who = string.IsNullOrEmpty(b.Client) ? "" : " · " + b.Client;
+            ShowLockText(_status.PcName, "Забронирован на " + at + who,
+                b.ClientId > 0 ? "Если это ваша бронь — войдите в аккаунт. Другие компьютеры свободны, спросите администратора."
+                               : "Компьютер ждёт гостя по брони. Выберите другой или спросите администратора.", "Warn", login: b.ClientId > 0);
+        }
         else ShowLockText(_status.PcName, "Свободен", "Войдите в аккаунт или попросите администратора включить время.", "Play", login: true);
     }
 
@@ -1534,6 +1633,12 @@ public class ProductVm : System.ComponentModel.INotifyPropertyChanged
     }
 
     public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+}
+
+public class OfferVm : ProductVm
+{
+    public long TariffId { get; set; }
+    public long Minutes { get; set; }
 }
 
 public class CategoryVm

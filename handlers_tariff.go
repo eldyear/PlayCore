@@ -3,6 +3,7 @@ package main
 import "net/http"
 
 func tariffsListHandler(w http.ResponseWriter, r *http.Request) {
+	prices := tariffPrices(db) // до основного запроса: у SQLite одно соединение
 	rows, err := db.Query("SELECT id, name, kind, price_per_minute, price_per_hour, duration_minutes, package_price, description, active FROM tariffs ORDER BY id")
 	if err != nil {
 		writeErr(w, 500, "Ошибка БД")
@@ -15,6 +16,10 @@ func tariffsListHandler(w http.ResponseWriter, r *http.Request) {
 		var active int
 		rows.Scan(&t.ID, &t.Name, &t.Kind, &t.PricePerMinute, &t.PricePerHour, &t.DurationMinutes, &t.PackagePrice, &t.Description, &active)
 		t.Active = active == 1
+		t.Prices = prices[t.ID]
+		if t.Prices == nil {
+			t.Prices = map[int64]float64{}
+		}
 		list = append(list, t)
 	}
 	writeJSON(w, 200, map[string]interface{}{"tariffs": list})
@@ -22,14 +27,15 @@ func tariffsListHandler(w http.ResponseWriter, r *http.Request) {
 
 func tariffCreateHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name            string  `json:"name"`
-		Kind            string  `json:"kind"`
-		PricePerMinute  float64 `json:"price_per_minute"`
-		PricePerHour    float64 `json:"price_per_hour"`
-		DurationMinutes int64   `json:"duration_minutes"`
-		PackagePrice    float64 `json:"package_price"`
-		Description     string  `json:"description"`
-		Active          *bool   `json:"active"`
+		Name            string            `json:"name"`
+		Kind            string            `json:"kind"`
+		PricePerMinute  float64           `json:"price_per_minute"`
+		PricePerHour    float64           `json:"price_per_hour"`
+		DurationMinutes int64             `json:"duration_minutes"`
+		PackagePrice    float64           `json:"package_price"`
+		Description     string            `json:"description"`
+		Active          *bool             `json:"active"`
+		Prices          map[int64]float64 `json:"prices"`
 	}
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
@@ -54,6 +60,7 @@ func tariffCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "Ошибка создания")
 		return
 	}
+	saveTariffPrices(db, id, req.Prices)
 	logAction(r, "tariff_create", "Тариф «"+req.Name+"» создан")
 	writeJSON(w, 200, map[string]interface{}{"id": id})
 }
@@ -77,6 +84,12 @@ func tariffUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		"UPDATE tariffs SET name=?, kind=?, price_per_minute=?, price_per_hour=?, duration_minutes=?, package_price=?, description=?, active=? WHERE id=?",
 		req.Name, req.Kind, req.PricePerMinute, req.PricePerHour, req.DurationMinutes, req.PackagePrice, req.Description, boolToInt(req.Active), id,
 	)
+	if req.Prices != nil {
+		if err := saveTariffPrices(db, id, req.Prices); err != nil {
+			writeAPIErr(w, err)
+			return
+		}
+	}
 	logAction(r, "tariff_update", "Тариф «"+req.Name+"» обновлён")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -88,6 +101,7 @@ func tariffDeleteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db.Exec("DELETE FROM tariffs WHERE id = ?", id)
+	db.Exec("DELETE FROM tariff_prices WHERE tariff_id = ?", id)
 	logAction(r, "tariff_delete", "Тариф #"+itoa(id)+" удалён")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

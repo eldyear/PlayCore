@@ -53,6 +53,10 @@ func loadSettings(q Q) Settings {
 		DurationPresets:    parsePresets(m["duration_presets"]),
 		GridCols:           int64(num("grid_cols", 11)),
 		Walls:              parseWalls(m["walls"]),
+
+		BookingHoldMinutes:   int64(num("booking_hold_minutes", 15)),
+		BookingNoShowMinutes: int64(num("booking_noshow_minutes", 20)),
+		BookingNoShowRefund:  flag("booking_noshow_refund", false),
 	}
 }
 
@@ -214,6 +218,10 @@ func settingsPutHandler(w http.ResponseWriter, r *http.Request) {
 		TelegramChatID     *string           `json:"telegram_chat_id"`
 		NotifyLowMinutes   *int64            `json:"notify_low_minutes"`
 		DurationPresets    *[]DurationPreset `json:"duration_presets"`
+
+		BookingHoldMinutes   *int64 `json:"booking_hold_minutes"`
+		BookingNoShowMinutes *int64 `json:"booking_noshow_minutes"`
+		BookingNoShowRefund  *bool  `json:"booking_noshow_refund"`
 	}
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
@@ -259,6 +267,14 @@ func settingsPutHandler(w http.ResponseWriter, r *http.Request) {
 		if b, err := json.Marshal(*req.DurationPresets); err == nil {
 			setSetting("duration_presets", string(b))
 		}
+	}
+	for key, v := range map[string]*int64{"booking_hold_minutes": req.BookingHoldMinutes, "booking_noshow_minutes": req.BookingNoShowMinutes} {
+		if v != nil && *v >= 0 && *v <= 24*60 {
+			setSetting(key, strconv.FormatInt(*v, 10))
+		}
+	}
+	if req.BookingNoShowRefund != nil {
+		setSetting("booking_noshow_refund", boolStr(*req.BookingNoShowRefund))
 	}
 	logAction(r, "settings_update", "Настройки обновлены")
 	writeJSON(w, 200, getSettings())

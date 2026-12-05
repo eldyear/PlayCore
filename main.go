@@ -43,6 +43,7 @@ func main() {
 	go every(10*time.Second, "уведомления", tickNotifications)
 	go every(15*time.Second, "связь с ПК", tickPCOffline)
 	go every(time.Hour, "обслуживание", tickMaintenance)
+	go every(30*time.Second, "брони", tickBookings)
 
 	port := getPort()
 	cert, key := os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")
@@ -139,6 +140,9 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/agent/hardware", agentHardwareHandler)
 	mux.HandleFunc("POST /api/agent/shell", agentShellHandler)
 	mux.HandleFunc("POST /api/agent/client-login", agentClientLoginHandler)
+	mux.HandleFunc("GET /agent/offers/{id}", agentOffersHandler)
+	mux.HandleFunc("POST /api/agent/buy-time", agentBuyTimeHandler)
+	mux.HandleFunc("POST /api/agent/promo", agentPromoHandler)
 	mux.HandleFunc("POST /api/agent/client-register", agentClientRegisterHandler)
 	mux.HandleFunc("POST /api/agent/client-logout", agentClientLogoutHandler)
 	mux.HandleFunc("POST /api/agent/call", agentCallHandler)
@@ -165,6 +169,8 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/bookings", authMiddleware(bookingCreateHandler))
 	mux.HandleFunc("PUT /api/bookings/{id}", authMiddleware(bookingUpdateHandler))
 	mux.HandleFunc("DELETE /api/bookings/{id}", authMiddleware(bookingDeleteHandler))
+	mux.HandleFunc("POST /api/bookings/{id}/arrive", authMiddleware(bookingActionHandler("arrive")))
+	mux.HandleFunc("POST /api/bookings/{id}/cancel", authMiddleware(bookingActionHandler("cancel")))
 
 	// Сессии
 	mux.HandleFunc("POST /api/sessions", authMiddleware(sessionStartHandler))
@@ -174,6 +180,7 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/sessions/{id}/resume", authMiddleware(sessionResumeHandler))
 	mux.HandleFunc("POST /api/sessions/{id}/stop", authMiddleware(sessionStopHandler))
 	mux.HandleFunc("POST /api/sessions/{id}/pay", authMiddleware(sessionPayHandler))
+	mux.HandleFunc("POST /api/sessions/{id}/move", authMiddleware(sessionMoveHandler))
 	mux.HandleFunc("POST /api/sessions/quote", authMiddleware(sessionQuoteHandler))
 	mux.HandleFunc("GET /api/sessions/unpaid", authMiddleware(sessionsUnpaidHandler))
 	mux.HandleFunc("GET /api/sessions/active", authMiddleware(sessionsActiveHandler))
@@ -181,6 +188,10 @@ func buildMux() *http.ServeMux {
 
 	// Тарифы
 	mux.HandleFunc("GET /api/tariffs", authMiddleware(tariffsListHandler))
+	mux.HandleFunc("GET /api/zones", authMiddleware(zonesListHandler))
+	mux.HandleFunc("POST /api/zones", adminMiddleware(zoneCreateHandler))
+	mux.HandleFunc("PUT /api/zones/{id}", adminMiddleware(zoneUpdateHandler))
+	mux.HandleFunc("DELETE /api/zones/{id}", adminMiddleware(zoneDeleteHandler))
 	mux.HandleFunc("POST /api/tariffs", adminMiddleware(tariffCreateHandler))
 	mux.HandleFunc("PUT /api/tariffs/{id}", adminMiddleware(tariffUpdateHandler))
 	mux.HandleFunc("DELETE /api/tariffs/{id}", adminMiddleware(tariffDeleteHandler))
@@ -192,6 +203,14 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/clients/{id}", adminMiddleware(clientDeleteHandler))
 	mux.HandleFunc("POST /api/clients/{id}/deposit", authMiddleware(clientDepositHandler))
 	mux.HandleFunc("POST /api/clients/{id}/use-bonus", authMiddleware(clientUseBonusHandler))
+	mux.HandleFunc("POST /api/clients/{id}/promo", authMiddleware(clientPromoHandler))
+	mux.HandleFunc("GET /api/loyalty", authMiddleware(loyaltyHandler))
+	mux.HandleFunc("POST /api/levels", adminMiddleware(levelSaveHandler))
+	mux.HandleFunc("PUT /api/levels/{id}", adminMiddleware(levelSaveHandler))
+	mux.HandleFunc("DELETE /api/levels/{id}", adminMiddleware(levelDeleteHandler))
+	mux.HandleFunc("POST /api/promos", adminMiddleware(promoSaveHandler))
+	mux.HandleFunc("PUT /api/promos/{id}", adminMiddleware(promoSaveHandler))
+	mux.HandleFunc("DELETE /api/promos/{id}", adminMiddleware(promoDeleteHandler))
 
 	// Смены
 	mux.HandleFunc("POST /api/shifts/open", authMiddleware(shiftOpenHandler))

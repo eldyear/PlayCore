@@ -54,6 +54,7 @@ type PC struct {
 	ID                 int64   `json:"id"`
 	Name               string  `json:"name"`
 	Zone               string  `json:"zone"`
+	ZoneID             int64   `json:"zone_id"`
 	TariffID           int64   `json:"tariff_id"`
 	Status             string  `json:"status"`
 	CurrentSessionID   int64   `json:"current_session_id"`
@@ -89,16 +90,20 @@ type Disk struct {
 
 // Booking — бронь ПК на время.
 type Booking struct {
-	ID        int64  `json:"id"`
-	PCID      int64  `json:"pc_id"`
-	PCName    string `json:"pc_name"`
-	Client    string `json:"client"`
-	Phone     string `json:"phone"`
-	StartAt   int64  `json:"start_at"`
-	EndAt     int64  `json:"end_at"`
-	Kind      string `json:"kind"` // blue | green | purple | gray
-	Status    string `json:"status"`
-	CreatedAt int64  `json:"created_at"`
+	ID        int64   `json:"id"`
+	PCID      int64   `json:"pc_id"`
+	PCName    string  `json:"pc_name"`
+	Client    string  `json:"client"`
+	Phone     string  `json:"phone"`
+	StartAt   int64   `json:"start_at"`
+	EndAt     int64   `json:"end_at"`
+	Kind      string  `json:"kind"`   // blue | green | purple | gray
+	Status    string  `json:"status"` // active | done | cancelled | noshow
+	CreatedAt int64   `json:"created_at"`
+	ClientID  int64   `json:"client_id"`
+	Prepaid   float64 `json:"prepaid"` // предоплата, ещё лежащая на брони
+	Note      string  `json:"note"`
+	ClosedAt  int64   `json:"closed_at"`
 }
 
 // --- Тарифы ---
@@ -120,6 +125,8 @@ type Tariff struct {
 	PackagePrice    float64 `json:"package_price"`
 	Description     string  `json:"description"`
 	Active          bool    `json:"active"`
+	// цены по зонам: zone_id → цена часа (почасовой/открытый) или пакета
+	Prices map[int64]float64 `json:"prices"`
 }
 
 // --- Клиенты ---
@@ -135,6 +142,8 @@ type Client struct {
 	CreatedAt       int64   `json:"created_at"`
 	PasswordHash    string  `json:"-"`            // хеш пароля (не отдаём наружу)
 	HasPassword     bool    `json:"has_password"` // задан ли пароль (для админки)
+	Spent           float64 `json:"spent"`        // заплачено всего (наличные и карта)
+	Level           string  `json:"level"`        // уровень лояльности
 }
 
 // --- Сессии ---
@@ -171,6 +180,8 @@ type Session struct {
 	Rate             float64 `json:"rate"`              // цена минуты открытого сеанса (фиксируется при старте)
 	DueAmount        float64 `json:"due_amount"`        // не оплачено после завершения
 	BalanceLimited   bool    `json:"balance_limited"`   // время ограничено балансом клиента
+	BaseSeconds      int64   `json:"base_seconds"`      // сыграно до последней пересадки
+	BaseAmount       float64 `json:"base_amount"`       // его стоимость
 	RemainingSeconds int64   `json:"remaining_seconds"` // вычисляется
 }
 
@@ -268,6 +279,11 @@ type Settings struct {
 	DurationPresets    []DurationPreset `json:"duration_presets"`
 	GridCols           int64            `json:"grid_cols"` // карта зала: колонок
 	Walls              []int64          `json:"walls"`     // карта зала: ячейки-стены
+	// брони: за сколько минут до начала держать ПК; через сколько минут неявки снимать (0 — не снимать);
+	// возвращать ли предоплату на баланс при неявке
+	BookingHoldMinutes   int64 `json:"booking_hold_minutes"`
+	BookingNoShowMinutes int64 `json:"booking_noshow_minutes"`
+	BookingNoShowRefund  bool  `json:"booking_noshow_refund"`
 }
 
 // DurationPreset — кнопка быстрого выбора времени в групповом запуске.
@@ -310,6 +326,15 @@ type AgentStatus struct {
 	Commands          []PendingCommand `json:"commands"`
 	Messages          []PendingMessage `json:"messages"`
 	Announcements     []Announcement   `json:"announcements"`
+	Booking           *AgentBooking    `json:"booking,omitempty"` // ПК удерживается под бронь
+	ClientLevel       string           `json:"client_level,omitempty"`
+}
+
+type AgentBooking struct {
+	StartAt  int64  `json:"start_at"`
+	EndAt    int64  `json:"end_at"`
+	Client   string `json:"client"` // только имя, без телефона
+	ClientID int64  `json:"client_id"`
 }
 
 // --- Вызов администратора (с лаунчера) ---

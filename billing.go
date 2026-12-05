@@ -17,7 +17,7 @@ import (
 const maxSessionSeconds = int64(7 * 24 * 3600)
 
 func validCashMethod(m string) bool { return m == "cash" || m == "card" }
-func validMethod(m string) bool     { return validCashMethod(m) || m == "balance" }
+func validMethod(m string) bool     { return validCashMethod(m) || m == "balance" || m == "bonus" }
 
 func currentShift(q Q) int64 {
 	var id int64
@@ -60,21 +60,26 @@ func loadTariff(q Q, id int64) (Tariff, bool) {
 	return t, err == nil && t.Active
 }
 
-// resolveTariff: явный тариф → тариф ПК → цена по умолчанию.
+// resolveTariff: явный тариф → тариф ПК → цена зоны → цена по умолчанию.
+// Цена тарифа берётся для зоны ПК, если для неё задана своя.
 func resolveTariff(q Q, st Settings, tariffID, pcID int64) (Tariff, error) {
+	zone := pcZoneID(q, pcID)
 	if tariffID > 0 {
 		t, ok := loadTariff(q, tariffID)
 		if !ok {
 			return t, fail(400, "Тариф не найден или отключён")
 		}
-		return t, nil
+		return withZonePrice(q, t, zone), nil
 	}
 	var pid int64
 	q.QueryRow("SELECT tariff_id FROM pcs WHERE id = ?", pcID).Scan(&pid)
 	if pid > 0 {
 		if t, ok := loadTariff(q, pid); ok {
-			return t, nil
+			return withZonePrice(q, t, zone), nil
 		}
+	}
+	if t, ok := zoneTariff(q, zone); ok {
+		return t, nil
 	}
 	return defaultTariff(st), nil
 }
@@ -104,16 +109,10 @@ func minuteRate(t Tariff, st Settings) float64 {
 	return st.DefaultPricePerMin
 }
 
-// clientFactor — множитель цены с учётом скидки клиента.
+// clientFactor — множитель цены: самая большая из скидок клиента и действующих акций (см. loyalty.go).
 func clientFactor(q Q, clientID int64) (float64, error) {
-	if clientID <= 0 {
-		return 1, nil
-	}
-	var disc float64
-	if err := q.QueryRow("SELECT discount_percent FROM clients WHERE id = ?", clientID).Scan(&disc); err != nil {
-		return 1, fail(404, "Клиент не найден")
-	}
-	return 1 - math.Min(100, math.Max(0, disc))/100, nil
+	d, _, err := bestDiscount(q, clientID, "")
+	return d.factor(), err
 }
 
 // priceTime возвращает секунды и сумму к оплате. Время и деньги всегда соответствуют друг другу.
@@ -192,13 +191,12 @@ func spendBalance(q Q, clientID int64, amount float64) error {
 	return syncBalanceLimit(q, clientID)
 }
 
-// addBonus начисляет бонусы за деньги, внесённые клиентом через кассу.
+// addBonus начисляет кэшбэк за деньги, внесённые клиентом через кассу (наличные или карта).
 func addBonus(q Q, st Settings, clientID int64, method string, amount float64) error {
-	pts := int64(amount * st.BonusRate)
-	if clientID <= 0 || pts <= 0 || !validCashMethod(method) {
+	if clientID <= 0 || !validCashMethod(method) {
 		return nil
 	}
-	return run(q, "UPDATE clients SET bonus_points = bonus_points + ? WHERE id = ?", pts, clientID)
+	return addPoints(q, clientID, int64(amount*bonusRate(q, st, clientID)))
 }
 
 // --- Сеансы ---
@@ -208,7 +206,8 @@ const sessionSelect = `
 	       s.tariff_id, COALESCE(t.name,''), s.user_id, COALESCE(u.username,''),
 	       s.shift_id, s.started_at, s.ends_at, s.paused_at, s.status,
 	       s.total_seconds, s.total_amount, s.ended_at, s.note,
-	       s.paused_total, s.final_seconds, s.final_amount, s.open, s.rate, s.due_amount, s.balance_limited
+	       s.paused_total, s.final_seconds, s.final_amount, s.open, s.rate, s.due_amount, s.balance_limited,
+	       s.base_seconds, s.base_amount
 	FROM sessions s
 	LEFT JOIN pcs p ON p.id = s.pc_id
 	LEFT JOIN clients c ON c.id = s.client_id
@@ -230,7 +229,8 @@ func querySessions(q Q, tail string, args ...any) ([]Session, error) {
 			&s.TariffID, &s.TariffName, &s.UserID, &s.UserName,
 			&s.ShiftID, &s.StartedAt, &s.EndsAt, &s.PausedAt, &s.Status,
 			&s.TotalSeconds, &s.TotalAmount, &s.EndedAt, &s.Note,
-			&s.PausedTotal, &s.FinalSeconds, &s.FinalAmount, &open, &s.Rate, &s.DueAmount, &limited); err != nil {
+			&s.PausedTotal, &s.FinalSeconds, &s.FinalAmount, &open, &s.Rate, &s.DueAmount, &limited,
+			&s.BaseSeconds, &s.BaseAmount); err != nil {
 			return nil, err
 		}
 		s.Open, s.BalanceLimited = open == 1, limited == 1
@@ -278,8 +278,20 @@ func activeSeconds(s Session, now int64) int64 {
 	return min(max(0, end-s.StartedAt-s.PausedTotal), s.TotalSeconds)
 }
 
+// openCharge — стоимость сыгранного по открытому тарифу. До пересадки — base_amount за base_seconds,
+// дальше — по текущей ставке.
 func openCharge(s Session, seconds int64) float64 {
-	return round2(float64(seconds) / 60 * s.Rate)
+	return round2(s.BaseAmount + float64(max(0, seconds-s.BaseSeconds))/60*s.Rate)
+}
+
+// prepaidCost — сколько из предоплаты «съело» сыгранное время. После пересадки остаток денег
+// распределяется по оставшемуся (пересчитанному) времени.
+func prepaidCost(s Session, seconds int64) float64 {
+	if s.TotalSeconds <= s.BaseSeconds {
+		return s.TotalAmount
+	}
+	part := float64(min(max(0, seconds-s.BaseSeconds), s.TotalSeconds-s.BaseSeconds)) / float64(s.TotalSeconds-s.BaseSeconds)
+	return round2(s.BaseAmount + (s.TotalAmount-s.BaseAmount)*part)
 }
 
 // syncBalanceLimit подгоняет конец сеанса «с баланса» под текущий баланс клиента.
@@ -297,7 +309,10 @@ func syncBalanceLimit(q Q, clientID int64) error {
 		if !s.BalanceLimited || s.Rate <= 0 {
 			continue
 		}
-		total := affordableSeconds(bal, s.Rate, st)
+		total := s.BaseSeconds + affordableSeconds(bal-s.BaseAmount, s.Rate, st)
+		if st.MaxMinutes > 0 {
+			total = min(total, st.MaxMinutes*60)
+		}
 		if err := run(q, "UPDATE sessions SET total_seconds = ?, ends_at = ?, low_notified = 0 WHERE id = ?",
 			total, s.StartedAt+s.PausedTotal+total, s.ID); err != nil {
 			return err
@@ -322,7 +337,9 @@ type startParams struct {
 	Amount   float64 `json:"amount"`
 	Method   string  `json:"method"`
 	Note     string  `json:"note"`
-	userID   int64
+	// промокод на скидку (необязательно)
+	PromoCode string `json:"promo_code"`
+	userID    int64
 }
 
 func checkPCReady(q Q, pcID int64, needOnline bool) error {
@@ -372,9 +389,15 @@ func takePayment(q Q, st Settings, t Tariff, s txRecord) error {
 	if t.Kind == TariffPackage {
 		s.Kind = TxPackage
 	}
-	if s.Method == "balance" {
+	switch s.Method {
+	case "balance":
 		s.Kind = TxBalancePay
 		if err := spendBalance(q, s.ClientID, s.Amount); err != nil {
+			return err
+		}
+	case "bonus":
+		s.Kind = TxBonusPay
+		if err := spendBonus(q, s.ClientID, s.Amount); err != nil {
 			return err
 		}
 	}
@@ -396,13 +419,22 @@ func startSession(q Q, p startParams) (Session, error) {
 	if err := checkPCReady(q, p.PCID, true); err != nil {
 		return Session{}, err
 	}
+	if err := arriveIfBooked(q, p.PCID, p.ClientID); err != nil { // предоплата брони — на баланс, ей можно платить
+		return Session{}, err
+	}
 	t, err := resolveTariff(q, st, p.TariffID, p.PCID)
 	if err != nil {
 		return Session{}, err
 	}
-	factor, err := clientFactor(q, p.ClientID)
+	disc, promo, err := bestDiscount(q, p.ClientID, p.PromoCode)
 	if err != nil {
 		return Session{}, err
+	}
+	factor := disc.factor()
+	if promo != nil {
+		if err := usePromo(q, *promo, p.ClientID); err != nil {
+			return Session{}, err
+		}
 	}
 
 	if t.Kind == TariffOpen {
@@ -458,9 +490,15 @@ func extendSession(q Q, id int64, p startParams) (seconds int64, amount float64,
 	if err != nil {
 		return 0, 0, err
 	}
-	factor, err := clientFactor(q, s.ClientID)
+	disc, promo, err := bestDiscount(q, s.ClientID, p.PromoCode)
 	if err != nil {
 		return 0, 0, err
+	}
+	factor := disc.factor()
+	if promo != nil {
+		if err := usePromo(q, *promo, s.ClientID); err != nil {
+			return 0, 0, err
+		}
 	}
 	seconds, amount, err = priceTime(t, st, factor, p.Minutes, p.Amount)
 	if err != nil {
@@ -488,7 +526,7 @@ func extendTariff(q Q, st Settings, s Session, tariffID int64) (Tariff, error) {
 		return t, err
 	}
 	if t, ok := loadTariff(q, s.TariffID); ok && t.Kind != TariffPackage {
-		return t, nil
+		return withZonePrice(q, t, pcZoneID(q, s.PCID)), nil
 	}
 	return minuteTariff(q, st, s.PCID), nil
 }
@@ -539,9 +577,7 @@ func finishSession(q Q, id, userID int64) (finishResult, error) {
 			}
 		}
 	} else {
-		if s.TotalSeconds > 0 {
-			res.Amount = round2(s.TotalAmount * float64(res.Seconds) / float64(s.TotalSeconds))
-		}
+		res.Amount = prepaidCost(s, res.Seconds)
 		res.Refund = math.Max(0, round2(s.TotalAmount-res.Amount))
 		if res.Refund > 0 {
 			if res.RefundTo, err = refundPrepaid(q, s, userID, res.Refund); err != nil {
@@ -608,6 +644,11 @@ func payDue(q Q, id, userID int64, method string) (float64, error) {
 		if err := spendBalance(q, s.ClientID, s.DueAmount); err != nil {
 			return 0, err
 		}
+	case method == "bonus":
+		rec.Kind = TxBonusPay
+		if err := spendBonus(q, s.ClientID, s.DueAmount); err != nil {
+			return 0, err
+		}
 	default:
 		return 0, fail(400, "Неизвестный способ оплаты")
 	}
@@ -645,6 +686,7 @@ type Totals struct {
 	Cash     float64 `json:"total_cash"`
 	Card     float64 `json:"total_card"`
 	Balance  float64 `json:"total_balance"` // потрачено с балансов (в выручку не входит)
+	Bonus    float64 `json:"total_bonus"`   // оплачено бонусами (в выручку не входит)
 	Sales    float64 `json:"total_sales"`   // выручка = наличные + карта
 }
 
@@ -688,6 +730,8 @@ func calcTotals(q Q, txWhere string, txArgs []any, salesWhere string, salesArgs 
 			add(method, v, &t.Deposits)
 		case TxBalancePay:
 			t.Balance += v
+		case TxBonusPay:
+			t.Bonus += v
 		}
 	})
 	if err != nil {
@@ -695,13 +739,16 @@ func calcTotals(q Q, txWhere string, txArgs []any, salesWhere string, salesArgs 
 	}
 	if salesWhere != "" {
 		err = scan("SELECT '', s.method, SUM(s.amount) FROM sales s WHERE "+salesWhere+" GROUP BY s.method", salesArgs, func(_, method string, v float64) {
-			if method == "balance" {
+			switch method {
+			case "balance":
 				t.Balance += v
+			case "bonus":
+				t.Bonus += v
 			}
 			add(method, v, &t.Goods)
 		})
 	}
-	for _, p := range []*float64{&t.Time, &t.Deposits, &t.Goods, &t.Cash, &t.Card, &t.Balance} {
+	for _, p := range []*float64{&t.Time, &t.Deposits, &t.Goods, &t.Cash, &t.Card, &t.Balance, &t.Bonus} {
 		*p = round2(*p)
 	}
 	t.Sales = round2(t.Cash + t.Card)
@@ -729,4 +776,79 @@ func fixOpenRates() {
 		db.Exec("UPDATE sessions SET rate = ?, balance_limited = ? WHERE id = ?",
 			minuteRate(t, st)*factor, boolToInt(s.ClientID > 0 && s.TotalSeconds < maxSessionSeconds), s.ID)
 	}
+}
+
+// --- Пересадка ---
+
+type moveResult struct {
+	From, To         string
+	OldLeft, NewLeft int64 // остаток времени до и после (для предоплаты)
+	OldRate, NewRate float64
+	Warning          string
+}
+
+// moveSession пересаживает игрока на другой ПК. Сыгранное фиксируется, остаток пересчитывается
+// по цене нового ПК: в зоне дороже времени становится меньше, дешевле — больше.
+// Открытый тариф с момента пересадки считается по новой ставке.
+func moveSession(q Q, id, toPC int64) (moveResult, error) {
+	var res moveResult
+	s, err := loadSession(q, id)
+	if err != nil {
+		return res, err
+	}
+	if s.Status != SessionActive && s.Status != SessionPaused {
+		return res, fail(400, "Сеанс уже завершён")
+	}
+	if s.PCID == toPC {
+		return res, fail(400, "Игрок уже за этим ПК")
+	}
+	if err := checkPCReady(q, toPC, true); err != nil {
+		return res, err
+	}
+	st := loadSettings(q)
+	r0, r1 := minuteRate(minuteTariff(q, st, s.PCID), st), minuteRate(minuteTariff(q, st, toPC), st)
+	ratio := 1.0
+	if r0 > 0 && r1 > 0 {
+		ratio = r0 / r1
+	}
+	played := activeSeconds(s, nowUnix())
+	res.From = s.PCName
+	q.QueryRow("SELECT name FROM pcs WHERE id = ?", toPC).Scan(&res.To)
+
+	var base float64
+	total, rate := s.TotalSeconds, s.Rate
+	if s.Open {
+		base = openCharge(s, played)
+		rate = round2(s.Rate/ratio*10000) / 10000
+		res.OldRate, res.NewRate = s.Rate*60, rate*60 // лимит времени открытого сеанса не меняется
+	} else {
+		base = prepaidCost(s, played)
+		left := max(0, s.TotalSeconds-played)
+		res.OldLeft, res.NewLeft = left, int64(float64(left)*ratio)
+		total = played + res.NewLeft
+	}
+	// конец сеанса сдвигается вместе с остатком; на паузе остаток считается от paused_at
+	endsAt := s.StartedAt + s.PausedTotal + total
+	if s.Status == SessionPaused {
+		endsAt = s.PausedAt + (total - played)
+	}
+	if err := run(q, "UPDATE sessions SET pc_id = ?, base_seconds = ?, base_amount = ?, total_seconds = ?, ends_at = ?, rate = ?, low_notified = 0 WHERE id = ?",
+		toPC, played, base, total, endsAt, rate, id); err != nil {
+		return res, err
+	}
+	if err := run(q, "UPDATE pcs SET status = 'free', current_session_id = 0 WHERE id = ? AND current_session_id = ?", s.PCID, id); err != nil {
+		return res, err
+	}
+	if err := run(q, "UPDATE pcs SET status = 'busy', current_session_id = ? WHERE id = ?", id, toPC); err != nil {
+		return res, err
+	}
+	if s.Open && s.BalanceLimited && s.ClientID > 0 {
+		if err := syncBalanceLimit(q, s.ClientID); err != nil {
+			return res, err
+		}
+	}
+	if moved, err := loadSession(q, id); err == nil {
+		res.Warning = bookingWarningQ(q, moved)
+	}
+	return res, nil
 }

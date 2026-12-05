@@ -29,6 +29,44 @@ public class AgentStatus
     [JsonPropertyName("commands")] public List<PendingCommand> Commands { get; set; } = new();
     [JsonPropertyName("announcements")] public List<AnnouncementInfo> Announcements { get; set; } = new();
     [JsonPropertyName("messages")] public List<PendingMessage> Messages { get; set; } = new();
+    [JsonPropertyName("booking")] public BookingHold? Booking { get; set; }
+    [JsonPropertyName("client_level")] public string ClientLevel { get; set; } = "";
+}
+
+/// <summary>ПК удерживается под бронь.</summary>
+public class BookingHold
+{
+    [JsonPropertyName("start_at")] public long StartAt { get; set; }
+    [JsonPropertyName("end_at")] public long EndAt { get; set; }
+    [JsonPropertyName("client")] public string Client { get; set; } = "";
+    [JsonPropertyName("client_id")] public long ClientId { get; set; }
+}
+
+/// <summary>Пакет или время, которое игрок может купить сам.</summary>
+public class Offer
+{
+    [JsonPropertyName("tariff_id")] public long TariffId { get; set; }
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("minutes")] public long Minutes { get; set; }
+    [JsonPropertyName("price")] public double Price { get; set; }
+    [JsonPropertyName("package")] public bool Package { get; set; }
+}
+
+public class LevelInfo
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("spent")] public double Spent { get; set; }
+    [JsonPropertyName("next")] public string Next { get; set; } = "";
+    [JsonPropertyName("next_at")] public double NextAt { get; set; }
+    [JsonPropertyName("cashback_percent")] public double CashbackPercent { get; set; }
+    [JsonPropertyName("discount_now")] public double DiscountNow { get; set; }
+    [JsonPropertyName("discount_reason")] public string DiscountReason { get; set; } = "";
+}
+
+public class OffersResult
+{
+    [JsonPropertyName("offers")] public List<Offer> Offers { get; set; } = new();
+    [JsonPropertyName("level")] public LevelInfo? Level { get; set; }
 }
 
 public class ClientInfo

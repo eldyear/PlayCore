@@ -100,8 +100,9 @@ func productSellHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Qty    int64  `json:"qty"`
-		Method string `json:"method"`
+		Qty      int64  `json:"qty"`
+		Method   string `json:"method"`
+		ClientID int64  `json:"client_id"` // покупатель: кэшбэк или оплата бонусами
 	}
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
@@ -113,8 +114,8 @@ func productSellHandler(w http.ResponseWriter, r *http.Request) {
 	if req.Method == "" {
 		req.Method = "cash"
 	}
-	if !validCashMethod(req.Method) {
-		writeErr(w, 400, "Товар продаётся за наличные или по карте")
+	if !validCashMethod(req.Method) && req.Method != "bonus" {
+		writeErr(w, 400, "Товар продаётся за наличные, по карте или за бонусы")
 		return
 	}
 	userID := currentUserID(r)
@@ -124,8 +125,13 @@ func productSellHandler(w http.ResponseWriter, r *http.Request) {
 		if err = requireShift(q, loadSettings(q), req.Method); err != nil {
 			return err
 		}
-		p, amount, err = sellProduct(q, id, req.Qty, userID, req.Method)
-		return err
+		if p, amount, err = sellProduct(q, id, req.Qty, userID, req.ClientID, req.Method); err != nil {
+			return err
+		}
+		if req.Method == "bonus" {
+			return spendBonus(q, req.ClientID, amount)
+		}
+		return addBonus(q, loadSettings(q), req.ClientID, req.Method, amount)
 	})
 	if err != nil {
 		writeAPIErr(w, err)
@@ -136,7 +142,7 @@ func productSellHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // sellProduct списывает товар со склада и пишет продажу в текущую смену.
-func sellProduct(q Q, id, qty, userID int64, method string) (Product, float64, error) {
+func sellProduct(q Q, id, qty, userID, clientID int64, method string) (Product, float64, error) {
 	var p Product
 	var active int
 	if err := q.QueryRow("SELECT id, name, price, stock, active FROM products WHERE id = ?", id).
@@ -151,8 +157,8 @@ func sellProduct(q Q, id, qty, userID int64, method string) (Product, float64, e
 		return p, 0, err
 	}
 	_, err := q.Insert(
-		"INSERT INTO sales (product_id, product_name, qty, unit_price, amount, user_id, shift_id, method, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-		id, p.Name, qty, p.Price, amount, userID, currentShift(q), method, nowUnix())
+		"INSERT INTO sales (product_id, product_name, qty, unit_price, amount, user_id, shift_id, method, created_at, client_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+		id, p.Name, qty, p.Price, amount, userID, currentShift(q), method, nowUnix(), clientID)
 	return p, amount, err
 }
 

@@ -78,6 +78,9 @@ func startSelfSession(q Q, pcID, clientID int64) error {
 	if err := checkPCReady(q, pcID, false); err != nil {
 		return err
 	}
+	if err := checkHold(q, pcID, clientID); err != nil {
+		return err
+	}
 	var other string
 	if q.QueryRow("SELECT p.name FROM sessions s JOIN pcs p ON p.id = s.pc_id WHERE s.client_id = ? AND s.status IN ('active','paused') LIMIT 1", clientID).Scan(&other) == nil {
 		return fail(409, "Вы уже играете на «"+other+"»")
@@ -90,6 +93,9 @@ func startSelfSession(q Q, pcID, clientID int64) error {
 		return fail(402, "Есть неоплаченный долг "+moneyStr(due)+". Обратитесь к администратору.")
 	}
 
+	if err := arriveIfBooked(q, pcID, clientID); err != nil { // предоплата брони — на баланс
+		return err
+	}
 	st := loadSettings(q)
 	t := minuteTariff(q, st, pcID)
 	factor, err := clientFactor(q, clientID)
@@ -303,9 +309,10 @@ func agentProductsHandler(w http.ResponseWriter, r *http.Request) {
 // agentBuyHandler — покупка товара клиентом с баланса (лаунчер).
 func agentBuyHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		PCID      int64 `json:"pc_id"`
-		ProductID int64 `json:"product_id"`
-		Qty       int64 `json:"qty"`
+		PCID      int64  `json:"pc_id"`
+		ProductID int64  `json:"product_id"`
+		Qty       int64  `json:"qty"`
+		Pay       string `json:"pay"` // balance (по умолчанию) | bonus
 	}
 	if err := jsonDecode(r, &req); err != nil || req.PCID <= 0 || req.ProductID <= 0 {
 		writeErr(w, 400, "Некорректный запрос")
@@ -329,10 +336,19 @@ func agentBuyHandler(w http.ResponseWriter, r *http.Request) {
 		if cur == nil || cur.ClientID <= 0 {
 			return fail(400, "Гость не может покупать с баланса — оплата через кассу")
 		}
-		if p, amount, err = sellProduct(q, req.ProductID, req.Qty, 0, "balance"); err != nil {
+		method := "balance"
+		if req.Pay == "bonus" {
+			method = "bonus"
+		}
+		if p, amount, err = sellProduct(q, req.ProductID, req.Qty, 0, cur.ClientID, method); err != nil {
 			return err
 		}
-		if err := spendBalance(q, cur.ClientID, amount); err != nil {
+		if method == "bonus" {
+			err = spendBonus(q, cur.ClientID, amount)
+		} else {
+			err = spendBalance(q, cur.ClientID, amount)
+		}
+		if err != nil {
 			return err
 		}
 		if bal, err = clientBalance(q, cur.ClientID); err != nil {
@@ -340,7 +356,7 @@ func agentBuyHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		// товар нужно принести — сообщаем администратору
 		_, err = q.Insert("INSERT INTO calls (pc_id, pc_name, client_name, reason, status, created_at) VALUES (?,?,?,?,?,?)",
-			req.PCID, cur.PCName, cur.ClientName, "Оплачено с баланса: "+p.Name+" ×"+itoa(req.Qty), "open", nowUnix())
+			req.PCID, cur.PCName, cur.ClientName, map[string]string{"balance": "Оплачено с баланса: ", "bonus": "Оплачено бонусами: "}[method]+p.Name+" ×"+itoa(req.Qty), "open", nowUnix())
 		return err
 	})
 	if err != nil {
