@@ -36,6 +36,10 @@ final class Config {
         sp.edit().putLong("pc_id", id).putString("pc_name", name).putString("token", token).putString("exit_hash", exitHash).apply();
     }
 
+    void setExitHash(String h) {
+        if (!h.equals(sp.getString("exit_hash", ""))) sp.edit().putString("exit_hash", h).apply();
+    }
+
     void unpair() {
         sp.edit().remove("pc_id").remove("pc_name").remove("token").remove("input").apply();
     }

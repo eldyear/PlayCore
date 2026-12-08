@@ -26,6 +26,7 @@ const (
 
 func migrateConsoles() {
 	ensureColumn("pcs", "kind", "TEXT NOT NULL DEFAULT 'pc'")
+	ensureColumn("pcs", "exit_hash", "TEXT NOT NULL DEFAULT ''") // пароль выхода ТВ; ТВ забирает его с /agent/status
 }
 
 type pairEntry struct {
@@ -161,13 +162,45 @@ func pcPairHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret := randomToken()
-	if _, err := db.Exec("UPDATE pcs SET token_hash = ?, kind = ? WHERE id = ?", hashToken(secret), KindConsole, id); err != nil {
+	if _, err := db.Exec("UPDATE pcs SET token_hash = ?, kind = ?, exit_hash = ? WHERE id = ?", hashToken(secret), KindConsole, hash, id); err != nil {
 		writeErr(w, 500, "Ошибка БД")
 		return
 	}
 	p.PCID, p.PCName, p.Token, p.ExitHash = id, name, secret, hash
 	logAction(r, "console_pair", "ТВ «"+p.Device+"» привязан к «"+name+"»")
 	writeJSON(w, 200, map[string]interface{}{"ok": true, "device": p.Device})
+}
+
+// pcExitPasswordHandler — новый аварийный пароль выхода для ТВ (если старый забыли).
+// ТВ подхватывает его при следующем опросе статуса (раз в 3 секунды).
+func pcExitPasswordHandler(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(r)
+	if !ok {
+		writeErr(w, 400, "Некорректный id")
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := jsonDecode(r, &req); err != nil || len(strings.TrimSpace(req.Password)) < 6 {
+		writeErr(w, 400, "Пароль выхода — не меньше 6 символов")
+		return
+	}
+	var name, kind string
+	if db.QueryRow("SELECT name, kind FROM pcs WHERE id = ?", id).Scan(&name, &kind) != nil {
+		writeErr(w, 404, "Место не найдено")
+		return
+	}
+	if kind != KindConsole {
+		writeErr(w, 400, "Пароль выхода задаётся только у консолей")
+		return
+	}
+	if _, err := db.Exec("UPDATE pcs SET exit_hash = ? WHERE id = ?", exitHash(req.Password), id); err != nil {
+		writeErr(w, 500, "Ошибка БД")
+		return
+	}
+	logAction(r, "console_exit_password", "Новый пароль выхода ТВ у «"+name+"»")
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func validKind(k string) bool { return k == KindPC || k == KindConsole }

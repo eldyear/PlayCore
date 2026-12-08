@@ -264,6 +264,7 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("GET /api/agent/pair/{code}", agentPairPollHandler)
 	mux.HandleFunc("GET /api/pair/waiting", adminMiddleware(pairListHandler))
 	mux.HandleFunc("POST /api/pcs/{id}/pair", adminMiddleware(pcPairHandler))
+	mux.HandleFunc("POST /api/pcs/{id}/exit-password", adminMiddleware(pcExitPasswordHandler))
 
 	// Пользователи (только админ)
 	mux.HandleFunc("GET /api/users", adminMiddleware(usersListHandler))

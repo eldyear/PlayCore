@@ -48,3 +48,6 @@ desktop.ini
 tv/*.keystore
 tv/*/build/
 tv/*/*.idsig
+
+# === Тестовый сервер на устройстве (scripts/dev.sh) ===
+/dev-data/

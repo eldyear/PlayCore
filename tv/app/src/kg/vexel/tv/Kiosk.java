@@ -36,6 +36,9 @@ final class Kiosk {
             home.addCategory(Intent.CATEGORY_HOME);
             home.addCategory(Intent.CATEGORY_DEFAULT);
             dpm.addPersistentPreferredActivity(admin(a), home, new ComponentName(a, MainActivity.class));
+            // кнопка питания и её меню работают и в киоске
+            if (android.os.Build.VERSION.SDK_INT >= 28)
+                dpm.setLockTaskFeatures(admin(a), DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
             a.startLockTask();
         } catch (Exception ignored) { }
     }
@@ -46,8 +49,8 @@ final class Kiosk {
     }
 
     /** Снять защиту совсем: перестать быть владельцем устройства (после этого приложение можно удалить). */
-    static void release(Activity a) {
-        leave(a);
+    static void release(Context a) {
+        if (a instanceof Activity) leave((Activity) a);
         if (!owner(a)) return;
         DevicePolicyManager dpm = a.getSystemService(DevicePolicyManager.class);
         try {

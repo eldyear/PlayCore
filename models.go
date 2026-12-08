@@ -330,6 +330,7 @@ type AgentStatus struct {
 	Announcements     []Announcement   `json:"announcements"`
 	Booking           *AgentBooking    `json:"booking,omitempty"` // ПК удерживается под бронь
 	ClientLevel       string           `json:"client_level,omitempty"`
+	ExitHash          string           `json:"exit_hash,omitempty"` // консоль: хеш аварийного пароля выхода (меняется из панели)
 }
 
 type AgentBooking struct {

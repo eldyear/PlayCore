@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
 /**
  * Vexel TV: приставка на HDMI показывается внутри приложения (TvView), сверху — наши экраны.
  * Время кончилось — картинка и звук приставки убираются, экран «Время вышло».
- * Пульт заблокирован; выход для администратора: 5 раз «Назад» → пароль.
+ * Пульт заблокирован; выход для администратора: 5 раз «Назад», удержание «Назад» или 7 раз «ОК» → пароль.
  */
 public class MainActivity extends Activity {
     static final int PLAY = Color.rgb(64, 200, 190);
@@ -58,8 +58,10 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private TvView tv;
     private String tunedInput = "";
-    private LinearLayout lock;
-    private TextView lockBig, lockTitle, lockHint, plate, msg;
+    private FrameLayout lock, plateBox;
+    private PixelFill lockFill, plateFill;
+    private TextView lockHint, plate, msg;
+    private String lockName = "";
     private ScrollView panelScroll;
     private LinearLayout panel;
     private boolean panelOpen;
@@ -73,7 +75,8 @@ public class MainActivity extends Activity {
     private boolean polling;
 
     // выход: 5 раз «Назад»
-    private int backCount;
+    private int backCount, okCount;
+    private long okFirst;
     private long backFirst;
     private int wrong;
     private long blockedUntil;
@@ -91,13 +94,27 @@ public class MainActivity extends Activity {
         tv = new TvView(this);
         root.addView(tv, match());
         buildLock();
+        plateBox = new FrameLayout(this) {
+            @Override
+            protected void onMeasure(int ws, int hs) {
+                super.onMeasure(ws, hs); // размер — по тексту; заливка растягивается на него
+                plateFill.measure(View.MeasureSpec.makeMeasureSpec(getMeasuredWidth(), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(getMeasuredHeight(), View.MeasureSpec.EXACTLY));
+            }
+        };
+        plateBox.setBackgroundColor(PLATE);
+        plateFill = new PixelFill(this);
+        plateFill.setCell(dp(4), .6f);
+        plateFill.setGridAlpha(.55f);
+        plateFill.setEvery(60);
+        plateBox.addView(plateFill, match());
         plate = text("", 26, true, FLOOR);
-        plate.setBackgroundColor(PLAY);
-        plate.setPadding(dp(20), dp(10), dp(20), dp(10));
-        plate.setVisibility(View.GONE);
+        plate.setPadding(dp(22), dp(12), dp(22), dp(12));
+        plateBox.addView(plate, new FrameLayout.LayoutParams(-2, -2));
+        plateBox.setVisibility(View.GONE);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         pp.topMargin = pp.rightMargin = dp(32);
-        root.addView(plate, pp);
+        root.addView(plateBox, pp);
         msg = text("", 22, false, FLOOR);
         msg.setBackgroundColor(PLATE);
         msg.setPadding(dp(24), dp(14), dp(24), dp(14));
@@ -196,6 +213,8 @@ public class MainActivity extends Activity {
         status = s;
         statusAt = now;
         offsetMs = s.optLong("server_time") * 1000 - now;
+        String eh = s.optString("exit_hash", "");
+        if (!eh.isEmpty()) cfg.setExitHash(eh); // пароль выхода сменили в панели
         JSONArray msgs = s.optJSONArray("messages");
         if (msgs != null && msgs.length() > 0) showMessage(msgs.optJSONObject(msgs.length() - 1).optString("message"));
         render();
@@ -225,37 +244,40 @@ public class MainActivity extends Activity {
             long left = (status.optLong("ends_at") * 1000 - offsetMs - now) / 1000;
             if (!status.optBoolean("session_open") && left <= 300) {
                 plate.setText("Осталось " + left / 60 + ":" + String.format(Locale.ROOT, "%02d", left % 60));
-                plate.setBackgroundColor(left <= 60 ? WARN : PLAY);
-                plate.setVisibility(View.VISIBLE);
-            } else plate.setVisibility(View.GONE);
+                plateFill.set(Math.max(0, left) / 300f, left <= 60 ? WARN : PLAY, true);
+                plateBox.setVisibility(View.VISIBLE);
+            } else plateBox.setVisibility(View.GONE);
             return;
         }
         untune();
-        plate.setVisibility(View.GONE);
+        plateBox.setVisibility(View.GONE);
         lock.setVisibility(View.VISIBLE);
         String name = status != null ? status.optString("pc_name", cfg.pcName()) : cfg.pcName();
-        lockBig.setText(name.isEmpty() ? "VEXEL" : name);
+        lockName = name.isEmpty() ? "VEXEL" : name;
         JSONObject booking = status != null ? status.optJSONObject("booking") : null;
         if (!online(now) && status == null) {
-            setLock(WARN, "Нет связи с сервером", "Позовите администратора. Приставка включится сама, когда связь вернётся.");
+            setLock(WARN, "Нет связи", "Нет связи с сервером. Позовите администратора — приставка включится сама, когда связь вернётся.");
         } else if (status != null && status.optBoolean("paused")) {
             setLock(PLAY, "Пауза", "Время не идёт. Продолжить можно у администратора.");
         } else if (booking != null) {
             String at = new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(booking.optLong("start_at") * 1000));
             String who = booking.optString("client");
-            setLock(WARN, "Забронировано на " + at + (who.isEmpty() ? "" : " · " + who), "Приставка ждёт гостя по брони. Спросите администратора о свободных местах.");
+            setLock(WARN, "Бронь на " + at, "Приставка ждёт гостя по брони" + (who.isEmpty() ? "" : " (" + who + ")") + ". Спросите администратора о свободных местах.");
         } else if (now - playedUntil < 120000) {
             setLock(WARN, "Время вышло", "Продлить можно у администратора — игра продолжится с того же места.");
         } else if (!online(now)) {
-            setLock(WARN, "Нет связи с сервером", "Позовите администратора.");
+            setLock(WARN, "Нет связи", "Нет связи с сервером. Позовите администратора.");
         } else {
             setLock(PLAY, "Свободно", "Оплатите время у администратора — приставка включится сама.");
         }
     }
 
     private void setLock(int color, String title, String hint) {
-        lock.setBackgroundColor(color);
-        lockTitle.setText(title);
+        lockFill.set(.6f, color, true);
+        // название места и состояние — пиксельным шрифтом по клеткам сетки; описание — обычным на тёмной стороне
+        lockFill.setText(new String[]{lockName, title}, new int[]{4, 2}, INK, dp(52), dp(40),
+                (int) (getResources().getDisplayMetrics().widthPixels * 0.56f));
+        lock.setContentDescription(lockName + ". " + title + ". " + hint);
         lockHint.setText(hint);
     }
 
@@ -294,8 +316,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
-        if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE)
-            return super.dispatchKeyEvent(e);
+        if (passThrough(k)) return super.dispatchKeyEvent(e);
         boolean running = cfg.paired() && !cfg.input().isEmpty();
         if (panelOpen) {
             // в меню и формах пульт работает как обычно; «Назад» закрывает окно пароля / меню
@@ -306,12 +327,39 @@ public class MainActivity extends Activity {
             if (k == KeyEvent.KEYCODE_BACK && !running) return true;
             return super.dispatchKeyEvent(e);
         }
-        if (k == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP) {
+        if (isBack(k) && e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (e.getRepeatCount() == 0) {
+                long now = System.currentTimeMillis();
+                if (now - backFirst > 6000) { backFirst = now; backCount = 0; }
+                if (++backCount >= 5) { backCount = 0; showExitDialog(); }
+            } else if (e.getRepeatCount() == 40) { // «Назад» удерживают ~3 секунды
+                backCount = 0;
+                showExitDialog();
+            }
+        }
+        if ((k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) && e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
             long now = System.currentTimeMillis();
-            if (now - backFirst > 4000) { backFirst = now; backCount = 0; }
-            if (++backCount >= 5) { backCount = 0; showExitDialog(); }
+            if (now - okFirst > 6000) { okFirst = now; okCount = 0; }
+            if (++okCount >= 7) { okCount = 0; showExitDialog(); } // запасной вход, если «Назад» пульт не присылает
         }
         return true; // остальные кнопки пульта глушим
+    }
+
+    /** Кнопки, которые никогда не глушим: питание и громкость. */
+    private static boolean passThrough(int k) {
+        switch (k) {
+            case KeyEvent.KEYCODE_POWER: case KeyEvent.KEYCODE_TV_POWER: case KeyEvent.KEYCODE_SLEEP:
+            case KeyEvent.KEYCODE_SOFT_SLEEP: case KeyEvent.KEYCODE_WAKEUP:
+            case KeyEvent.KEYCODE_VOLUME_UP: case KeyEvent.KEYCODE_VOLUME_DOWN: case KeyEvent.KEYCODE_VOLUME_MUTE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** «Назад» на разных пультах приходит по-разному. */
+    private static boolean isBack(int k) {
+        return k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE || k == KeyEvent.KEYCODE_DEL;
     }
 
     @Override
@@ -521,18 +569,19 @@ public class MainActivity extends Activity {
     // ================= Вёрстка =================
 
     private void buildLock() {
-        lock = new LinearLayout(this);
-        lock.setOrientation(LinearLayout.VERTICAL);
-        lock.setGravity(Gravity.CENTER_VERTICAL);
-        lock.setPadding(dp(96), dp(64), dp(96), dp(64));
-        lock.setBackgroundColor(PLAY);
-        lockBig = text("", 140, true, FLOOR);
-        lockTitle = text("", 44, true, FLOOR);
-        lockHint = text("", 24, false, FLOOR);
-        lockHint.setMaxWidth(dp(720));
-        lock.addView(lockBig);
-        lock.addView(lockTitle);
-        lock.addView(lockHint);
+        lock = new FrameLayout(this);
+        lock.setBackgroundColor(FLOOR);
+        lockFill = new PixelFill(this);
+        lockFill.setCell(dp(4), .3f);
+        lockFill.setGridAlpha(.4f);
+        lockFill.setEvery(60);
+        lock.addView(lockFill, match());
+        lockHint = text("", 24, false, INK);
+        lockHint.setMaxWidth(dp(420));
+        lockHint.setGravity(Gravity.END);
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        hp.rightMargin = hp.bottomMargin = dp(56);
+        lock.addView(lockHint, hp);
         root.addView(lock, match());
     }
 
@@ -601,6 +650,8 @@ public class MainActivity extends Activity {
     }
 
     private static FrameLayout.LayoutParams match() { return new FrameLayout.LayoutParams(-1, -1); }
+
+    private float sp(float v) { return v * getResources().getDisplayMetrics().scaledDensity; }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 }

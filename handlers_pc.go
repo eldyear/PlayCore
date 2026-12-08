@@ -364,8 +364,9 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 	var p PC
 	var isOnline int
-	err := db.QueryRow("SELECT id, name, zone, current_session_id, is_online FROM pcs WHERE id = ?", id).
-		Scan(&p.ID, &p.Name, &p.Zone, &p.CurrentSessionID, &isOnline)
+	var exitHashStored string
+	err := db.QueryRow("SELECT id, name, zone, current_session_id, is_online, exit_hash FROM pcs WHERE id = ?", id).
+		Scan(&p.ID, &p.Name, &p.Zone, &p.CurrentSessionID, &isOnline, &exitHashStored)
 	if err == sql.ErrNoRows {
 		writeErr(w, 404, "ПК не найден")
 		return
@@ -386,6 +387,7 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 		BackgroundVersion: getSettingInt64("background_version", 0),
 		Commands:          []PendingCommand{},
 		Messages:          []PendingMessage{},
+		ExitHash:          exitHashStored,
 	}
 
 	if p.CurrentSessionID > 0 {

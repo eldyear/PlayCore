@@ -12,6 +12,7 @@
   <!-- ==================== ЭКРАН ВХОДА ==================== -->
   <div id="login-screen" class="login fixed inset-0 z-[100] flex items-center justify-center p-5">
     <i class="lpx" aria-hidden="true"></i>
+    <canvas id="login-fill" class="cmt" aria-hidden="true"></canvas>
     <form onsubmit="doLogin(); return false;" class="relative z-10 w-full max-w-[380px] bg-vx-plate p-8">
       <div class="bg-vx-bar px-5 py-4 -mx-8 -mt-8 mb-7"><img src="/wordmark.svg" alt="Vexel" class="h-5"></div>
       <label class="lbl" for="login-user">Логин</label>
@@ -369,7 +370,7 @@
 
     // Разделы: группа → вкладки (минимальная роль, если нужна)
     const NAV = [
-      ['Зал', [['map', 'Карта'], ['booking', 'Брони'], ['pcs', 'Компьютеры']]],
+      ['Зал', [['map', 'Карта'], ['booking', 'Брони'], ['pcs', 'Компьютеры и консоли']]],
       ['Касса', [['cash', 'Смена'], ['products', 'Товары'], ['tariffs', 'Тарифы']]],
       ['Клиенты', [['clients', 'Клиенты'], ['loyalty', 'Лояльность'], ['reviews', 'Отзывы']]],
       ['Отчёты', [['dashboard', 'Сегодня'], ['reports', 'Деньги', 'admin'], ['audit', 'Журнал', 'owner']]],
@@ -562,6 +563,7 @@
       let theme = null;
       try { theme = localStorage.getItem('vexelTheme'); } catch (e) {}
       applyTheme(theme || 'day');
+      Comet.attach(document.getElementById('login-fill'), { cell: 14, gap: 4, alpha: 1, edge: (w, h) => .46 * (w + h), speed: .3, tail: .35 });
       try {
         const r = await api('/api/me');
         me = r.user;
@@ -576,9 +578,91 @@
       document.getElementById('nav-tabs').innerHTML = cur[1].map(t => `<button onclick="switchTab('${t[0]}')" class="${t[0] === state.activeTab ? 'on' : ''}">${t[1]}</button>`).join('');
     }
 
+    // --- Пиксельная заливка с кометой ---
+    // Заливка (время на плашке, полоса в карточке ПК, экран входа) — сетка пикселей до диагональной кромки
+    // под углом логотипа: пиксель закрашен, если x + y < T. По кромке снизу вверх бежит комета (из edge-comet.html).
+    // Один общий цикл на все холсты (~30 кадров/с); статичные перерисовываются только при изменениях.
+    const Comet = {
+      items: new Set(), raf: 0, last: 0, pal: {},
+      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      col(n) { return this.pal[n] || (this.pal[n] = getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim().split(/\s+/).map(Number)); },
+      retheme() { this.pal = {}; this.items.forEach(i => { i.dirty = true; }); },
+      attach(canvas, opts) { if (!canvas) return null; const c = canvas._fill || (canvas._fill = new PixelFill(canvas)); c.set(opts); return c; },
+      loop(now) {
+        Comet.raf = requestAnimationFrame(Comet.loop);
+        if (document.hidden || now - Comet.last < 33) return;
+        Comet.last = now;
+        Comet.items.forEach(i => {
+          if (!i.canvas.isConnected) { Comet.items.delete(i); return; }
+          if (i.dirty || (i.o.comet && !Comet.reduced)) i.draw(now / 1000);
+        });
+        if (!Comet.items.size) { cancelAnimationFrame(Comet.raf); Comet.raf = 0; }
+      },
+    };
+    window.addEventListener('resize', () => Comet.items.forEach(i => { i.dirty = true; }));
+    class PixelFill {
+      constructor(canvas) {
+        this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.dirty = true;
+        // edge(w, h) → T в пикселях; color — имя CSS-переменной; mode: fill | checker (пауза)
+        this.o = { cell: 5, gap: 2, color: 'play', alpha: .9, edge: (w, h) => w + h, comet: true, speed: .55, tail: .45, mode: 'fill', phase: Math.random() * 3 };
+        Comet.items.add(this);
+        if (!Comet.raf) Comet.raf = requestAnimationFrame(Comet.loop);
+      }
+      set(o) { for (const k in o) { const v = o[k]; if (String(this.o[k]) !== String(v)) { this.o[k] = v; this.dirty = true; } } }
+      draw(t) {
+        const c = this.canvas, o = this.o, w = c.clientWidth, h = c.clientHeight;
+        if (!w || !h) return; // скрыт — нарисуем, когда появится
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        if (w !== this.w || h !== this.h || dpr !== this.dpr) {
+          c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+          this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0); this.w = w; this.h = h; this.dpr = dpr;
+        }
+        this.dirty = false;
+        const ctx = this.ctx, step = o.cell + o.gap, cols = Math.ceil(w / step), rows = Math.ceil(h / step);
+        const T = o.edge(w, h), rgb = Comet.col(o.color);
+        const on = (x, y) => x >= 0 && (x * step + o.cell / 2) + (y * step + o.cell / 2) < T;
+        const head = o.comet && !Comet.reduced ? ((t + o.phase) * o.speed) % (1 + o.tail) : -1;
+        const glow = u => { const k = head - u; return k >= 0 && k < o.tail ? (1 - k / o.tail) ** 2 : 0; };
+        ctx.clearRect(0, 0, w, h);
+        for (let y = 0; y < rows; y++) {
+          const u = 1 - y / Math.max(1, rows - 1); // по кромке снизу вверх
+          const cm = glow(u);
+          for (let x = 0; x < cols; x++) {
+            let a;
+            if (on(x, y)) {
+              if (o.mode === 'checker' && (x + y) % 2) continue;
+              const edge = !on(x + 1, y);
+              a = edge ? Math.min(1, o.alpha + cm) : (!on(x + 2, y) ? o.alpha + cm * .35 : o.alpha);
+            } else if (on(x - 1, y)) a = cm * .55;   // свечение кометы за кромкой
+            else if (on(x - 2, y)) a = cm * .18;
+            else continue;
+            if (a < .01) continue;
+            const lift = o.mode === 'fill' && a > o.alpha ? Math.min(1, (a - o.alpha) * 1.6) : 0; // голова кометы светлее
+            ctx.fillStyle = `rgba(${rgb[0] + (255 - rgb[0]) * lift * .45 | 0},${rgb[1] + (255 - rgb[1]) * lift * .45 | 0},${rgb[2] + (255 - rgb[2]) * lift * .45 | 0},${Math.min(1, a).toFixed(3)})`;
+            ctx.fillRect(x * step, y * step, o.cell, o.cell);
+          }
+        }
+      }
+    }
+    // плашка ПК: оставшееся время → кромка заливки (как прежний --x), меньше 10 минут — вся плашка в оранжевых пикселях
+    function tileFill(pc, card) {
+      const cv = card && card.querySelector('.cmt'); if (!cv) return;
+      const low = isLow(pc), x = diagonal(share(pc)) / 100;
+      Comet.attach(cv, low
+        ? { color: 'warn', alpha: .95, edge: () => 1e9, comet: false, mode: 'fill' }
+        : { color: 'play', alpha: .9, edge: w => x * w, comet: !pc.paused, mode: pc.paused ? 'checker' : 'fill' });
+    }
+    // полоса времени в карточке ПК: кромка со скосом 29px, как прежний clip-path
+    function gaugeFill(pc, el) {
+      const cv = el && el.querySelector('.cmt'); if (!cv) return;
+      const p = share(pc), low = isLow(pc);
+      Comet.attach(cv, { cell: 6, gap: 2, color: low ? 'warn' : 'play', alpha: .9, edge: w => p * w + 29, comet: !pc.paused, mode: pc.paused ? 'checker' : 'fill' });
+    }
+
     // --- День / ночь ---
     function applyTheme(t) {
       document.documentElement.dataset.theme = t;
+      Comet.retheme();
       document.getElementById('theme-btn').textContent = t === 'night' ? 'День' : 'Ночь';
     }
     function toggleTheme() {
@@ -704,6 +788,7 @@
           lastFill[pc.id] = diagonal(share(pc)).toFixed(1) + '%';
           card.style.setProperty('--x', lastFill[pc.id]);
           card.classList.toggle('low', isLow(pc));
+          tileFill(pc, card);
         }
         document.querySelectorAll(`[data-clock="${pc.id}"]`).forEach(el => {
           el.textContent = fmtShort(pc.timerSec);
@@ -711,6 +796,7 @@
         });
         document.querySelectorAll(`[data-gauge="${pc.id}"]`).forEach(el => {
           el.style.setProperty('--p', (share(pc) * 100).toFixed(1) + '%');
+          gaugeFill(pc, el);
           el.classList.toggle('low', isLow(pc));
         });
       });
@@ -750,7 +836,7 @@
         html += `<div id="card-${pc.id}" role="button" tabindex="0" aria-label="${esc(pc.hostName)}, ${who}" class="pc ${cls}" style="--d:${Math.floor(slot / state.gridCols) + slot % state.gridCols}" draggable="${edit || playing}"
           ondragstart="onPcDragStart(event, '${pc.id}')" ondragend="onPcDragEnd(event)" ${drop}
           onclick="onPcCardClick(event, '${pc.id}')" onkeydown="if (event.key === 'Enter') onPcCardClick(event, '${pc.id}')">
-          ${playing ? '<div class="fill"></div><i class="px"></i>' : ''}
+          ${playing ? '<canvas class="cmt" aria-hidden="true"></canvas>' : ''}
           <div class="name num ${pc.short.length > 3 ? 'long' : ''}">${esc(pc.short)}</div>
           ${next ? `<div class="soon" title="Бронь: ${esc(next.client)}">${fmtClock(next.startAt)}</div>` : pc.tag ? `<div class="tag">${esc(pc.tag)}</div>` : ''}
           <div>${playing ? `<div class="time num" data-clock="${pc.id}"></div>` : ''}${pc.alert === 'no_shell' ? '<div class="alarm">без киоска</div>' : `<div class="who">${who}</div>`}</div>
@@ -766,6 +852,7 @@
           const st = pc.status + (pc.paused ? 'p' : '');
           if (lastState[pc.id] && lastState[pc.id] !== st) c.classList.add('flip');
           lastState[pc.id] = st;
+          if (pc.status === 'active') tileFill(pc, c);
         });
         grid.offsetWidth; // зафиксировать старт, иначе переход не сработает
       }
@@ -926,7 +1013,7 @@
         </div>
         ${playing ? `
           <div class="font-semibold mb-1">${esc(pc.client || 'Гость')}${pc.paused ? ', пауза' : ''}</div>
-          <div class="gauge" data-gauge="${pc.id}"><i></i><b data-clock="${pc.id}"></b></div>
+          <div class="gauge" data-gauge="${pc.id}"><canvas class="cmt" aria-hidden="true"></canvas><b data-clock="${pc.id}"></b></div>
           <div class="text-sm text-vx-ink2 mt-1 mb-4">${pc.open ? 'Открытый тариф, оплата в конце' : 'осталось'}</div>
           <div class="grid grid-cols-2 gap-2">
             ${pc.open ? '' : `<button onclick="openSessionModal('${pc.id}', true)" class="btn main col-span-2">Продлить</button>`}
@@ -2093,7 +2180,8 @@
 
     // --- Компьютеры (ПК) ---
     async function renderPcs(el) {
-      const [r, tr] = await Promise.all([api('/api/pcs'), cache.tariffs.length ? Promise.resolve(null) : api('/api/tariffs').catch(() => null), loadZones()]);
+      const [r, tr, , wt] = await Promise.all([api('/api/pcs'), cache.tariffs.length ? Promise.resolve(null) : api('/api/tariffs').catch(() => null), loadZones(), isAdminPlus() ? api('/api/pair/waiting').catch(() => null) : Promise.resolve(null)]);
+      const waiting = (wt && wt.waiting) || [];
       cache.pcs = r.pcs || [];
       if (tr && tr.tariffs) cache.tariffs = tr.tariffs;
       const rows = cache.pcs.map(p => `
@@ -2105,10 +2193,13 @@
           <td class="px-4 py-3">${rowBtns(!isAdminPlus() ? [] : [
             btnGhost('Изменить', `editPc(${p.id})`),
             p.kind === 'console' ? btnPrimary('Привязать ТВ', `pairTv(${p.id})`) : btnGhost('Токен', `rotatePcToken(${p.id})`),
+            ...(p.kind === 'console' ? [btnGhost('Пароль выхода', `tvExitPassword(${p.id})`)] : []),
             btnDanger('Удалить', `deletePc(${p.id})`)
           ])}</td>
         </tr>`).join('');
-      el.innerHTML = sectionHeader('Компьютеры и консоли', isAdminPlus() ? 'addPc()' : null) + `<div class="text-sm text-vx-ink2 mb-3">Для компьютера панель выдаст файл agent.json для лаунчера («Токен» — новый, если файл потерян). Консоль подключается кодом с экрана приложения Vexel TV: «Привязать ТВ».</div>` + tbl(['ПК', 'Статус', 'Клиент', 'Тариф', ''], rows || emptyRow(5));
+      el.innerHTML = `<div class="flex items-center justify-between gap-4 mb-5"><h2 class="text-[28px] leading-tight font-semibold">Компьютеры и консоли</h2>${isAdminPlus() ? `<div class="flex gap-2"><button onclick="connectTv()" class="btn">Подключить ТВ по коду</button><button onclick="addPc()" class="btn main">Добавить</button></div>` : ''}</div>`
+        + (waiting.length ? `<div class="bg-vx-plate p-4 mb-4 flex items-center justify-between gap-4"><div><b>Телевизор ждёт подключения:</b> ${waiting.map(x => esc(x.device || 'ТВ')).join(', ')}. Введите код с его экрана.</div><button onclick="connectTv()" class="btn main">Ввести код</button></div>` : '')
+        + `<div class="text-sm text-vx-ink2 mb-3">Компьютер: «Добавить» — панель выдаст файл agent.json для лаунчера («Токен» — новый, если файл потерян). Консоль: откройте на телевизоре Vexel TV, он покажет код из 6 цифр — нажмите «Подключить ТВ по коду».</div>` + tbl(['ПК', 'Статус', 'Клиент', 'Тариф', ''], rows || emptyRow(5));
     }
     function pcStatusLabel(status, paused) { if (paused) return 'Пауза'; return { busy: 'Занят', free: 'Свободен', offline: 'Выключен', reserved: 'Забронирован', maintenance: 'В обслуживании' }[status] || status; }
     function pcStatusBadge(status, paused) { return 'chip ' + (paused ? '' : { busy: 'play', maintenance: 'warn', reserved: 'warn' }[status] || ''); }
@@ -2135,6 +2226,48 @@
       openSectionModal('Новый компьютер', pcForm(),
         d => api('/api/pcs', { method: 'POST', body: JSON.stringify({ name: d.name, kind: d.kind, zone_id: parseInt(d.zone_id, 10) || 0, tariff_id: parseInt(d.tariff_id, 10) || 0, mac: d.mac }) })
           .then(r => { setTimeout(() => d.kind === 'console' ? pairTv(r.id, d.name) : showAgentFile(r.id, d.name, r.agent_token), 60); }));
+    }
+    // Забыли пароль выхода ТВ — задать новый; ТВ подхватит его за несколько секунд (если на связи)
+    function tvExitPassword(id) {
+      const name = cache.pcs.find(p => p.id === id)?.name || '';
+      openSectionModal('Пароль выхода ТВ «' + name + '»',
+        fi('password', 'Новый аварийный пароль (на ТВ: 5 раз «Назад» или 7 раз «ОК»)', '', { placeholder: 'не меньше 6 символов' })
+        + '<p class="text-sm text-vx-ink2">Телевизор получит новый пароль в течение нескольких секунд, если он включён и на связи. Старый пароль перестанет работать. Пароль администратора панели подходит всегда, когда ТВ на связи.</p>',
+        d => api('/api/pcs/' + id + '/exit-password', { method: 'POST', body: JSON.stringify({ password: d.password }) }), 'Сменить пароль');
+    }
+    // Подключить ТВ: код + место (существующая консоль или новая) + аварийный пароль
+    async function connectTv() {
+      if (!cache.zones || !cache.zones.length) await loadZones();
+      const w = (await api('/api/pair/waiting').catch(() => ({ waiting: [] }))).waiting || [];
+      const places = (cache.pcs || []).slice().sort((a, b) => (b.kind === 'console') - (a.kind === 'console'));
+      const opts = [{ v: 'new', l: 'Новая консоль' }].concat(places.map(p => ({ v: String(p.id), l: p.name + (p.kind === 'console' ? ' · консоль' : ' · сейчас компьютер') })));
+      const firstConsole = places.find(p => p.kind === 'console');
+      const n = places.filter(p => p.kind === 'console').length + 1;
+      openSectionModal('Подключить телевизор',
+        (w.length ? `<p class="text-sm">Ждут подключения: <b>${w.map(x => esc(x.device || 'ТВ')).join(', ')}</b></p>` : '<p class="text-sm text-vx-ink2">Откройте на телевизоре Vexel TV и укажите адрес сервера — он покажет код из 6 цифр.</p>')
+        + fi('code', 'Код с экрана телевизора', '', { placeholder: '123 456' })
+        + fs('place', 'Какое это место в зале', opts, firstConsole ? String(firstConsole.id) : 'new')
+        + fi('name', 'Название новой консоли', 'PS-' + n, { placeholder: 'PS-1' })
+        + fs('zone_id', 'Зона новой консоли', cache.zones.map(z => ({ v: String(z.id), l: z.name })), String(cache.zones[0]?.id || ''))
+        + fi('password', 'Аварийный пароль выхода (на ТВ: 5 раз «Назад»)', '', { placeholder: 'не меньше 6 символов' })
+        + '<p class="text-sm text-vx-ink2">Название и зона нужны только для новой консоли. Пароль выхода работает и без связи с сервером, пароль администратора панели тоже подходит. Запишите его.</p>',
+        async d => {
+          const code = d.code.replace(/\D/g, '');
+          if (code.length !== 6) throw new Error('Код — 6 цифр с экрана телевизора');
+          if (d.password.length < 6) throw new Error('Аварийный пароль — не меньше 6 символов');
+          let id = parseInt(d.place, 10), created = false;
+          if (d.place === 'new') {
+            if (!d.name.trim()) throw new Error('Укажите название консоли');
+            id = (await api('/api/pcs', { method: 'POST', body: JSON.stringify({ name: d.name.trim(), kind: 'console', zone_id: parseInt(d.zone_id, 10) || 0 }) })).id;
+            created = true;
+          }
+          try {
+            await api('/api/pcs/' + id + '/pair', { method: 'POST', body: JSON.stringify({ code, password: d.password }) });
+          } catch (err) {
+            if (created) await api('/api/pcs/' + id, { method: 'DELETE' }).catch(() => {}); // код неверный — не оставляем пустую консоль
+            throw err;
+          }
+        }, 'Подключить');
     }
     // Привязка ТВ: код с экрана Vexel TV + аварийный пароль выхода
     async function pairTv(id, name) {

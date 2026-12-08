@@ -175,6 +175,15 @@ cd client && ./build.sh   # -> client/out/ (ClubShell.exe + ClubAgent.Service.ex
 - Панель NVIDIA находится сама, в том числе версия из Microsoft Store. Другую программу
   можно задать в `nvidia_command`, в том числе `shell:AppsFolder\ИД_приложения`.
 
+## Работа с разных устройств
+
+- `bash scripts/dev.sh` — тестовый сервер на этом устройстве (своя база `dev-data/`, демо-данные, порт 8099,
+  `root` / `rootpass`). На Windows — `scripts/dev.ps1`.
+- `bash tv/build-docker.sh` — сборка Vexel TV, нужен только Docker.
+- `bash scripts/secrets.sh pack|unpack` — перенос ключа подписи Vexel TV, ключа adb и боевого `.env`
+  (в git их нет: репозиторий публичный).
+- `bash scripts/mac-setup.sh` — подготовка MacBook.
+
 ## Консоли (Android TV)
 
 PlayStation и Xbox подключаются к Android TV с приложением Vexel TV (`tv/app/vexel-tv.apk`).

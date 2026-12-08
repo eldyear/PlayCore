@@ -37,6 +37,17 @@ func TestConsolePairing(t *testing.T) {
 	if st["pc_name"] != "PS-1" || st["locked"] != true {
 		t.Fatal(st)
 	}
+	if st["exit_hash"] != r["exit_hash"] {
+		t.Fatal("ТВ не получает хеш пароля выхода в статусе")
+	}
+	// забыли пароль — задаём новый из панели, ТВ видит новый хеш
+	e.token = ""
+	e.fails(400, "POST", "/api/pcs/"+itoa(ps)+"/exit-password", M{"password": "123"})
+	e.ok("POST", "/api/pcs/"+itoa(ps)+"/exit-password", M{"password": "newpass1"})
+	e.token = tok
+	if st2 := e.agentOK("GET", "/agent/status/"+itoa(ps), nil); st2["exit_hash"] == r["exit_hash"] || st2["exit_hash"] == "" {
+		t.Fatal("хеш не сменился", st2["exit_hash"])
+	}
 	for _, p := range e.ok("GET", "/api/pcs", nil)["pcs"].([]any) {
 		if pm := p.(M); pm["name"] == "PS-1" && pm["kind"] != "console" {
 			t.Fatal(pm)

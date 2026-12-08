@@ -162,6 +162,7 @@ public partial class MainWindow : Window
         try
         {
             Log.Write("запуск агента...");
+            Log.Write("отрисовка: уровень " + (System.Windows.Media.RenderCapability.Tier >> 16) + (TimeFill.Lite ? " — без видеокарты или анимации выключены, анимации заливки отключены" : ""));
             StartTimer(); // первым делом: таймер подаёт сторожу признак жизни
             _kiosk = IsShellReplaced();
             // без Проводника автозагрузка Windows не выполняется (Tailscale и т. п.) — запускаем её сами
@@ -1085,7 +1086,19 @@ public partial class MainWindow : Window
         LockTitle.Text = title;
         LockHint.Text = hint;
         LockFill.Fill = (Brush)FindResource(fill);
+        LockTextBack.Background = LockFill.Fill;
+        Dispatcher.BeginInvoke(SnapLockTextBack, System.Windows.Threading.DispatcherPriority.Loaded);
         LoginPanel.Visibility = login ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Блок под текстом блокировки — целое число клеток сетки заливки, начиная с клетки (2, 2).</summary>
+    private void SnapLockTextBack()
+    {
+        double step = LockFill.CellStep, x0 = LockTextBack.Margin.Left, y0 = LockTextBack.Margin.Top;
+        if (step <= 0 || LockText.ActualWidth <= 0) return;
+        double right = LockText.Margin.Left + LockText.ActualWidth + 18, bottom = LockText.Margin.Top + LockText.ActualHeight + 14;
+        LockTextBack.Width = Math.Ceiling((right - x0) / step) * step - LockFill.CellGap;
+        LockTextBack.Height = Math.Ceiling((bottom - y0) / step) * step - LockFill.CellGap;
     }
 
     private void RenderLauncher()

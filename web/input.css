@@ -68,9 +68,11 @@ textarea.field { height: auto; padding: 10px 12px; resize: vertical; }
 /* Карта: заливка плашки = оставшееся время, граница под углом логотипа */
 .hall { display: grid; gap: 4px; justify-content: start; }
 .pc { position: relative; aspect-ratio: 1; overflow: hidden; container-type: inline-size; background: rgb(var(--plate)); cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; padding: 8%; }
-.pc > :not(.fill, .tag, .soon, .alarm) { position: relative; }
+.pc > :not(.fill, .tag, .soon, .alarm, .cmt) { position: relative; }
+/* заливка временем — сетка пикселей на холсте, по кромке бежит комета */
+.pc .cmt, .gauge .cmt, #login-fill { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .pc .fill { position: absolute; inset: 0; background: rgb(var(--play)); clip-path: polygon(0 0, var(--x, 0%) 0, calc(var(--x, 0%) - 100%) 100%, 0 100%); }
-.pc.low { background: rgb(var(--warn)); } .pc.low .fill { display: none; } /* меньше 10 минут — горит вся плашка */
+/* меньше 10 минут — вся плашка в оранжевых пикселях (рисует холст) */
 .pc .name { font-size: 36cqw; line-height: .9; }
 .pc .name.long { font-size: 18cqw; line-height: 1.1; overflow-wrap: anywhere; }
 .pc .tag { position: absolute; top: 9%; right: 8%; font-size: max(11px, 10cqw); line-height: 1.1; max-width: 46%; text-align: right; color: rgb(var(--ink2)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -157,7 +159,7 @@ details[open] > summary::after { content: '−'; }
 .bk.blue { background: rgb(var(--play)); } .bk.green { background: rgb(var(--act)); color: rgb(var(--onact)); }
 .bk.purple { background: rgb(var(--book)); color: #0a2c2b; } .bk.gray { background: rgb(var(--line)); }
 
-.login { overflow: hidden; background: linear-gradient(135deg, rgb(var(--play)) 46%, rgb(var(--floor)) 46%); }
+.login { overflow: hidden; background: rgb(var(--floor)); }
 .toast { background: rgb(var(--bar)); color: rgb(var(--onbar)); padding: 13px 18px; font-size: 15px; max-width: 380px; border-left: 6px solid rgb(var(--book)); }
 .toast.success { border-color: rgb(var(--play)); }
 
@@ -197,10 +199,6 @@ details[open] > summary::after { content: '−'; }
   /* движение шагами, как в пиксельной графике */
   .pc { transition: --x .7s steps(7, end); }
   .gauge { transition: --p .7s steps(7, end); }
-  .login::after { animation: shed 3.2s steps(4, end) infinite; }
-  .login::before { animation: blink 2.4s steps(1, end) infinite; }
-  .login .lpx { animation: drift 6.4s steps(8, end) infinite; }
-  .gauge::after { animation: shed2 2.4s steps(3, end) infinite; }
   @keyframes shed { to { transform: translate(6.4vmin, 6.4vmin); opacity: 0; } }
   @keyframes shed2 { to { transform: translate(9px, 9px); opacity: .2; } }
   @keyframes blink { 50% { opacity: .55; } }
@@ -241,3 +239,6 @@ details[open] > summary::after { content: '−'; }
   ::view-transition-new(root) { animation: wipe .56s steps(8, end); }
   @keyframes wipe { from { clip-path: polygon(0 0, 0 0, 0 0); } to { clip-path: polygon(0 0, 200% 0, 0 200%); } }
 }
+
+/* прежние «осыпающиеся» пиксели заменены кометой по кромке заливки */
+.pc .px, .gauge::after, .login::before, .login::after, .login .lpx { display: none; }
