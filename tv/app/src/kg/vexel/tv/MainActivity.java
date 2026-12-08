@@ -583,12 +583,25 @@ public class MainActivity extends Activity {
         lockFill.setGridAlpha(.4f);
         lockFill.setEvery(60);
         lock.addView(lockFill, match());
+        // логотип и подсказка — на тёмной стороне, справа внизу
+        LinearLayout corner = new LinearLayout(this);
+        corner.setOrientation(LinearLayout.VERTICAL);
+        corner.setGravity(Gravity.END);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        logo.setAdjustViewBounds(true);
+        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_END);
+        logo.setContentDescription("Vexel");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(260), -2);
+        lp.bottomMargin = dp(20);
+        corner.addView(logo, lp);
         lockHint = text("", 24, false, INK);
         lockHint.setMaxWidth(dp(420));
         lockHint.setGravity(Gravity.END);
+        corner.addView(lockHint, new LinearLayout.LayoutParams(-2, -2));
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         hp.rightMargin = hp.bottomMargin = dp(56);
-        lock.addView(lockHint, hp);
+        lock.addView(corner, hp);
         root.addView(lock, match());
     }
 
