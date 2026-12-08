@@ -137,13 +137,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        KeeperService.visible = true;
+        KeeperService.back(this);
     }
 
     @Override
     protected void onStop() {
-        KeeperService.visible = false;
+        if (!isChangingConfigurations()) KeeperService.left(this);
         super.onStop();
+    }
+
+    // «Домой» нажали — закрыть экран заставкой сразу, не дожидаясь onStop
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!cfg.adminMode()) KeeperService.left(this);
     }
 
     @Override
