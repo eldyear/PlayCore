@@ -127,6 +127,10 @@ type Tariff struct {
 	PackagePrice    float64 `json:"package_price"`
 	Description     string  `json:"description"`
 	Active          bool    `json:"active"`
+	// пакет: часы продажи в минутах от полуночи (равны — продаётся всегда) и «время заканчивается вместе с ними»
+	SellFrom  int64 `json:"sell_from"`
+	SellTo    int64 `json:"sell_to"`
+	SellUntil bool  `json:"sell_until"`
 	// цены по зонам: zone_id → цена часа (почасовой/открытый) или пакета
 	Prices map[int64]float64 `json:"prices"`
 }
@@ -287,6 +291,7 @@ type Settings struct {
 	BookingNoShowMinutes int64   `json:"booking_noshow_minutes"`
 	BookingNoShowMode    string  `json:"booking_noshow_mode"` // keep | refund | fee
 	BookingNoShowFee     float64 `json:"booking_noshow_fee"`  // плата за неявку, сом (для fee)
+	CloseGamesMinutes    int64   `json:"close_games_minutes"` // через сколько минут после конца времени закрывать игры (0 — не закрывать)
 }
 
 // DurationPreset — кнопка быстрого выбора времени в групповом запуске.
@@ -324,6 +329,8 @@ type AgentStatus struct {
 	ClientBonus       int64            `json:"client_bonus_points"`
 	SessionStartedAt  int64            `json:"session_started_at"`
 	SessionOpen       bool             `json:"session_open"`
+	SessionID         int64            `json:"session_id"`
+	CloseGamesMinutes int64            `json:"close_games_minutes"`
 	ServerTime        int64            `json:"server_time"`
 	BackgroundVersion int64            `json:"background_version"`
 	Commands          []PendingCommand `json:"commands"`

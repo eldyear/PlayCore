@@ -29,6 +29,10 @@ type LevelInfo struct {
 // offersFor — пакеты и время для ПК с ценой для клиента.
 func offersFor(q Q, pcID, clientID int64) ([]Offer, discount, error) {
 	st := loadSettings(q)
+	var from int64 // с какого момента пойдёт купленное время
+	if cur, _ := activeSessionOnPC(q, pcID); cur != nil && !cur.Open {
+		from = cur.EndsAt
+	}
 	disc, _, err := bestDiscount(q, clientID, "")
 	if err != nil {
 		return nil, disc, err
@@ -49,7 +53,10 @@ func offersFor(q Q, pcID, clientID int64) ([]Offer, discount, error) {
 	rows.Close()
 	for _, id := range ids {
 		t, err := resolveTariff(q, st, id, pcID)
-		if err != nil {
+		if err == nil {
+			t, err = sellNow(t, nowUnix(), from)
+		}
+		if err != nil { // в том числе сейчас не продаётся
 			continue
 		}
 		if sec, amount, err := priceTime(t, st, factor, 0, 0); err == nil {

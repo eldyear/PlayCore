@@ -387,6 +387,7 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 		Locked:            true,
 		ServerTime:        nowUnix(),
 		BackgroundVersion: getSettingInt64("background_version", 0),
+		CloseGamesMinutes: getSettings().CloseGamesMinutes,
 		Commands:          []PendingCommand{},
 		Messages:          []PendingMessage{},
 		ExitHash:          exitHashStored,
@@ -410,6 +411,7 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 			status.ClientBonus = clientBonus
 			status.SessionStartedAt = startedAt
 			status.SessionOpen = open == 1
+			status.SessionID = p.CurrentSessionID
 			if sessStatus == SessionActive {
 				status.RemainingSeconds = endsAt - nowUnix()
 				status.EndsAt = endsAt
@@ -507,8 +509,9 @@ func pcCommandHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Неизвестная команда")
 		return
 	}
-	// «выход в Windows» (разблокировка киоска) — только администратор
-	if req.Kind == "exit_to_admin" || req.Kind == "shutdown" || req.Kind == "reboot" || req.Kind == "close_apps" {
+	// «выход в Windows» (разблокировка киоска) и питание — только администратор;
+	// закрыть игры перед новым гостем и вернуть киоск может и кассир
+	if req.Kind != "close_apps" && req.Kind != "return_to_kiosk" {
 		u := currentUser(r)
 		if u == nil || roleLevel(u.Role) < roleLevel(RoleAdmin) {
 			writeErr(w, 403, "Требуются права администратора")

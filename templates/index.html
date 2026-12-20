@@ -1031,7 +1031,8 @@
           ${bookings.length ? `<details open><summary>Брони сегодня</summary>${bookings.map(b => `<button class="row" onclick="openBookingModal('${pc.id}', '${b.id}')"><span class="grow">${esc(b.client)}</span><span class="text-sm">${esc(b.labelTime)}</span></button>`).join('')}</details>` : ''}
           ${pc.status !== 'off' ? `<details open><summary>Управление</summary><div class="flex flex-wrap gap-2 pb-4">
             <button onclick="openMessageModal('${pc.id}')" class="btn sm">Сообщение на экран</button>
-            ${manage ? cmd('close_apps', 'Закрыть игры') + cmd('exit_to_admin', 'Выйти в Windows') + cmd('return_to_kiosk', 'Вернуть киоск') + cmd('reboot', 'Перезагрузить') + `<button onclick="togglePcPower('${pc.id}')" class="btn sm">Выключить</button>` : ''}
+            ${cmd('close_apps', 'Закрыть игры') + cmd('return_to_kiosk', 'Вернуть киоск')}
+            ${manage ? cmd('exit_to_admin', 'Выйти в Windows') + cmd('reboot', 'Перезагрузить') + `<button onclick="togglePcPower('${pc.id}')" class="btn sm">Выключить</button>` : ''}
           </div></details>` : ''}
           <details ${pc.comment ? 'open' : ''}><summary>Заметка</summary>
             <textarea id="drawer-pc-comment" rows="3" aria-label="Заметка" placeholder="Видна только сотрудникам" class="field mb-2">${esc(pc.comment || '')}</textarea>
@@ -1261,6 +1262,7 @@
     async function openSessionModal(pcId, extend = false) {
       const pc = state.pcs.find(p => p.id === pcId);
       if (!pc) return;
+      if (!cache.zones?.length) loadZones().then(refreshQuote).catch(() => {});
       const [cl, st] = await Promise.all([
         extend ? { clients: [] } : api('/api/clients').catch(() => ({ clients: [] })),
         api('/api/settings').catch(() => ({}))
@@ -1304,8 +1306,10 @@
         if (seq !== quoteSeq) return;
         $('session-time-wrap').classList.toggle('hidden', q.open || kind === 'package');
         $('session-method-wrap').classList.toggle('hidden', q.open);
+        const t = (cache.tariffs || []).find(x => x.id === Number($('session-tariff-select').value));
         out.innerHTML = (q.open ? `${money(q.per_hour)} сом/час, оплата в конце` : `${money(q.amount)} сом за ${fmtShort(q.seconds)}`)
-          + (q.discount?.percent > 0 ? `<div class="text-sm font-normal text-vx-ink2">скидка ${q.discount.percent}%: ${esc(q.discount.reason)}</div>` : '');
+          + (q.discount?.percent > 0 ? `<div class="text-sm font-normal text-vx-ink2">скидка ${q.discount.percent}%: ${esc(q.discount.reason)}</div>` : '')
+          + (t && noZonePrice(t).some(z => z.id === sessionCtx?.pc.zoneId) ? `<div class="text-sm font-normal text-vx-warnt">В зоне «${esc(sessionCtx.pc.zone)}» час дороже, а у этого тарифа своей цены для неё нет</div>` : '');
       } catch (e) { if (seq === quoteSeq) out.textContent = e.message; }
     }
 
@@ -1844,6 +1848,14 @@
 
     // --- Тарифы и зоны ---
     async function loadZones() { cache.zones = (await api('/api/zones')).zones || []; return cache.zones; }
+    // Зоны дороже самой дешёвой, для которых у тарифа нет своей цены: там он продаётся по основной
+    function noZonePrice(t) {
+      const list = cache.zones || [], hour = z => z.price_per_hour || (cache.settings?.default_price_per_minute || 1) * 60;
+      const min = Math.min(...list.map(hour));
+      return list.filter(z => z.pcs > 0 && hour(z) > min && !(z.id in (t.prices || {}))
+        && (t.kind === 'package' || (t.price_per_hour || t.price_per_minute * 60) < hour(z)));
+    }
+    const sellHours = t => t.kind === 'package' && t.sell_from !== t.sell_to ? `продаётся ${hhmm(t.sell_from)}–${hhmm(t.sell_to)}${t.sell_until ? ', время до ' + hhmm(t.sell_to) : ''}` : '';
     async function renderTariffs(el) {
       const [r] = await Promise.all([api('/api/tariffs'), loadZones()]);
       cache.tariffs = r.tariffs || [];
@@ -1861,12 +1873,12 @@
         </tr>`).join('');
       const rows = cache.tariffs.map(t => `
         <tr class="border-t border-vx-line/50 hover:bg-vx-ink/5">
-          <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(t.name)}</div>${t.description ? `<div class="text-xs text-vx-ink2">${esc(t.description)}</div>` : ''}</td>
+          <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(t.name)}</div>${t.description ? `<div class="text-xs text-vx-ink2">${esc(t.description)}</div>` : ''}${sellHours(t) ? `<div class="text-xs text-vx-ink2">${sellHours(t)}</div>` : ''}</td>
           <td class="px-4 py-3"><span class="chip">${kindLabel[t.kind] || t.kind}</span>${t.active ? '' : ' <span class="text-xs text-vx-ink2">выключен</span>'}</td>
           <td class="px-4 py-3 text-vx-ink">${t.kind === 'package'
             ? Math.round(t.duration_minutes / 60 * 10) / 10 + ' ч · ' + money(t.package_price) + ' сом'
             : money(t.price_per_hour || t.price_per_minute * 60) + ' сом/час' + (t.kind === 'open' ? ' · оплата в конце' : '')}</td>
-          <td class="px-4 py-3 text-vx-ink2 text-sm">${zonePrices(t) || '—'}</td>
+          <td class="px-4 py-3 text-vx-ink2 text-sm">${zonePrices(t) || '—'}${t.active && noZonePrice(t).length ? `<div class="text-vx-warnt">${noZonePrice(t).map(z => esc(z.name)).join(', ')}: нет своей цены, продаётся по основной</div>` : ''}</td>
           <td class="px-4 py-3">${manage ? rowBtns([btnGhost('Изменить', `editTariff(${t.id})`), btnDanger('Удалить', `deleteTariff(${t.id})`)]) : ''}</td>
         </tr>`).join('');
       el.innerHTML = `<div class="flex items-center justify-between gap-4 mb-2"><h2 class="text-[28px] leading-tight font-semibold">Зоны</h2>${manage ? '<button onclick="addZone()" class="btn main">Добавить зону</button>' : ''}</div>
@@ -1929,15 +1941,23 @@
           <div id="tariff-package-fields" class="${kind === 'package' ? '' : 'hidden'} space-y-3">
             ${fi('duration_minutes', 'Длительность (мин)', t?.duration_minutes, { type: 'number', int: true })}
             ${fi('package_price', 'Цена пакета (сом)', t?.package_price, { type: 'number' })}
+            <div class="grid grid-cols-2 gap-3">${fi('sell_from', 'Продавать с (чч:мм)', t && t.sell_from !== t.sell_to ? hhmm(t.sell_from) : '', { placeholder: 'всегда' })}${fi('sell_to', 'до (чч:мм)', t && t.sell_from !== t.sell_to ? hhmm(t.sell_to) : '', { placeholder: 'всегда' })}</div>
+            ${fc('sell_until', 'Время пакета заканчивается вместе с этими часами', t?.sell_until)}
           </div>`
         + zonePriceFields(t)
         + ft('description', 'Описание', t?.description)
         + fc('active', 'Активен', t ? t.active : true);
     }
-    function addTariff() { openSectionModal('Новый тариф', tariffForm(), d => api('/api/tariffs', { method: 'POST', body: JSON.stringify({ ...d, prices: collectZonePrices() }) })); }
+    function tariffBody(d) {
+      const from = d.sell_from ? toMin(d.sell_from) : 0, to = d.sell_to ? toMin(d.sell_to) % 1440 : 0;
+      if (from < 0 || to < 0 || !d.sell_from !== !d.sell_to) throw new Error('Часы продажи: заполните оба поля, например 22:00 и 08:00');
+      if (d.sell_from && from === to) throw new Error('Начало и конец продажи совпадают');
+      return JSON.stringify({ ...d, sell_from: from, sell_to: to, prices: collectZonePrices() });
+    }
+    function addTariff() { openSectionModal('Новый тариф', tariffForm(), d => api('/api/tariffs', { method: 'POST', body: tariffBody(d) })); }
     function editTariff(id) {
       const t = cache.tariffs.find(x => x.id === id); if (!t) return;
-      openSectionModal('Тариф: ' + t.name, tariffForm(t), d => api('/api/tariffs/' + id, { method: 'PUT', body: JSON.stringify({ ...d, prices: collectZonePrices() }) }));
+      openSectionModal('Тариф: ' + t.name, tariffForm(t), d => api('/api/tariffs/' + id, { method: 'PUT', body: tariffBody(d) }));
     }
     function deleteTariff(id) {
       const t = cache.tariffs.find(x => x.id === id); if (!t) return;
@@ -2431,6 +2451,7 @@
             + fi('default_price_per_minute', 'Цена по умолчанию (за минуту)', s.default_price_per_minute, { type: 'number' })
             + fi('max_minutes', 'Макс. лимит сессии (мин, 0 = без лимита)', s.max_minutes, { type: 'number', int: true })
             + fi('bonus_rate', 'Бонусная ставка (0.05 = 5%)', s.bonus_rate, { type: 'number' })
+            + fi('close_games_minutes', 'Закрывать игры через, мин после конца времени (0 — не закрывать)', s.close_games_minutes, { type: 'number', int: true })
             + fc('require_shift', 'Требовать открытую смену для продаж', s.require_shift))}
           ${card('Брони',
             fi('booking_hold_minutes', 'Держать ПК до начала брони, мин', s.booking_hold_minutes, { type: 'number', int: true })
@@ -2587,6 +2608,7 @@
         telegram_bot_token: g('telegram_bot_token'),
         telegram_chat_id: g('telegram_chat_id'),
         notify_low_minutes: parseInt(g('notify_low_minutes'), 10) || 0,
+        close_games_minutes: parseInt(g('close_games_minutes'), 10) || 0,
         booking_hold_minutes: parseInt(g('booking_hold_minutes'), 10) || 0,
         booking_noshow_minutes: parseInt(g('booking_noshow_minutes'), 10) || 0,
         booking_noshow_mode: g('booking_noshow_mode') || 'keep',
@@ -2741,7 +2763,7 @@
         const days = !p.days || p.days.length === 7 ? 'каждый день' : [...p.days].map(d => DAYS[d - 1]).join(', ');
         return `${days}, ${hhmm(p.from_min)}–${hhmm(p.to_min)} · скидка ${p.discount_percent}%`;
       }
-      if (p.kind === 'code') return `код <b>${esc(p.code)}</b> · ` + (p.discount_percent > 0 ? `скидка ${p.discount_percent}% на сеанс` : `+${p.bonus_points} бонусов`);
+      if (p.kind === 'code') return `код <b>${esc(p.code)}</b> · ` + (p.discount_percent > 0 ? `скидка ${p.discount_percent}% на сеанс${p.clients_only ? ', с аккаунтом' : ''}` : `+${p.bonus_points} бонусов`);
       return `+${p.bonus_percent}% бонусами от первого пополнения`;
     }
     async function renderLoyalty(el) {
@@ -2812,11 +2834,12 @@
           ? fi('code', 'Код', p?.code, { placeholder: 'START' }) + fi('name', 'Название (для себя)', p?.name)
             + `<div class="grid grid-cols-2 gap-3">${fi('discount_percent', 'Скидка на сеанс, %', p?.discount_percent, { type: 'number' })}${fi('bonus_points', 'или бонусов', p?.bonus_points, { type: 'number', int: true })}</div>`
             + fi('max_uses', 'Сколько раз всего (0 — без ограничений)', p?.max_uses, { type: 'number', int: true }) + period
-            + '<p class="text-sm text-vx-ink2">Каждый клиент может применить код один раз. Код на скидку вводят при посадке, на бонусы — в карточке клиента или в лаунчере.</p>'
+            + fc('clients_only', 'Скидка только клиентам с аккаунтом', p ? p.clients_only : true)
+            + '<p class="text-sm text-vx-ink2">Каждый клиент может применить код один раз. Гостя без аккаунта программа не узнаёт, он может назвать код снова. Код на скидку вводят при посадке, на бонусы — в карточке клиента или в лаунчере.</p>'
           : fi('bonus_percent', 'Бонус от суммы первого пополнения, %', p?.bonus_percent, { type: 'number' }) + period;
       openSectionModal((p ? '' : 'Новая акция: ') + title, body + fc('active', 'Включена', p ? p.active : true), d => {
         const out = { kind, name: d.name || '', code: d.code || '', discount_percent: d.discount_percent || 0, bonus_points: d.bonus_points || 0,
-          bonus_percent: d.bonus_percent || 0, max_uses: d.max_uses || 0, active: d.active,
+          bonus_percent: d.bonus_percent || 0, max_uses: d.max_uses || 0, active: d.active, clients_only: !!d.clients_only,
           starts_at: fromDate(d.starts), ends_at: d.ends ? fromDate(d.ends) + 86400 : 0 };
         if (kind === 'happy_hours') {
           out.days = [...document.querySelectorAll('[data-day]')].filter(x => x.checked).map(x => x.dataset.day).join('');
@@ -2901,6 +2924,8 @@
     // --- Журнал действий ---
     function actionLabel(a) {
       const m = {
+        session_move: 'Пересадка', booking_arrive: 'Клиент пришёл по брони', booking_cancel: 'Отмена брони',
+        promo_save: 'Изменение акции', promo_delete: 'Удаление акции', client_promo: 'Промокод', client_buy_time: 'Покупка времени в лаунчере',
         session_start: 'Запуск сеанса', session_stop: 'Завершение сеанса', session_extend: 'Продление сеанса', session_pause: 'Пауза', session_resume: 'Сеанс продолжен', session_pay: 'Оплата сеанса',
         client_login: 'Вход клиента', client_logout: 'Выход клиента', client_register: 'Регистрация клиента', client_bonus: 'Бонусы на баланс', product_buy: 'Покупка с баланса', call_resolve: 'Вызов обработан',
         tariff_create: 'Создание тарифа', tariff_update: 'Изменение тарифа', tariff_delete: 'Удаление тарифа',

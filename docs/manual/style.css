@@ -1,0 +1,40 @@
+@font-face{font-family:Commissioner;font-weight:400 800;src:url(commissioner.woff2)}
+@font-face{font-family:Tektur;font-weight:400 800;src:url(tektur.woff2)}
+@page{size:A4;margin:15mm 18mm 16mm;@bottom-right{content:counter(page);font:600 9pt Tektur;color:#405c58}@bottom-left{content:"Vexel 1.2 · инструкция владельца";font:400 8pt Commissioner;color:#748b85}}
+@page cover{margin:0;background:#0a2c2b;@bottom-right{content:none}@bottom-left{content:none}}
+*{box-sizing:border-box}html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;font:400 10pt/1.46 Commissioner,sans-serif;color:#0a2c2b}
+.cover{page:cover;width:210mm;height:297mm;background:#0a2c2b;color:#f4f7f2;position:relative;overflow:hidden}
+.cover svg.px{position:absolute;inset:0;width:100%;height:100%}
+.cover .in{position:absolute;left:18mm;bottom:22mm;right:18mm}
+.cover img{width:62mm;display:block;margin-bottom:16mm}
+.cover h1{font:600 40pt/1.05 Tektur;margin:0 0 6mm;break-before:auto}
+.cover p{font-size:13pt;line-height:1.45;margin:0;max-width:120mm;color:#d1dbd4}
+h1{font:600 23pt/1.15 Tektur;margin:0 0 5mm;break-before:page}
+h1 i{font-style:normal;color:#00857d;margin-right:3mm}
+h2{font:700 13pt/1.25 Commissioner;margin:5.5mm 0 1.6mm;break-after:avoid}
+h3{font:700 10.6pt/1.3 Commissioner;margin:3.6mm 0 1mm;break-after:avoid}
+p{margin:0 0 2.6mm;orphans:3;widows:3}ul,ol{margin:0 0 3mm;padding-left:5.5mm}li{margin-bottom:1.1mm}
+ol>li::marker{font-weight:700;color:#00857d}
+b{font-weight:650}
+table{width:100%;border-collapse:collapse;margin:2mm 0 4mm;font-size:9.5pt;line-height:1.4;break-inside:avoid}
+th{text-align:left;font-weight:650;border-bottom:1.2pt solid #0a2c2b;padding:1.6mm 2.5mm 1.6mm 0;vertical-align:bottom}
+td{border-bottom:.5pt solid #b0c0b7;padding:1.6mm 2.5mm 1.6mm 0;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.c,th.c{text-align:center}
+figure{margin:3mm 0 4mm;break-inside:avoid}figure img{display:block;width:100%;border:.5pt solid #b0c0b7}
+figcaption{font-size:8.6pt;color:#405c58;margin-top:1.2mm;line-height:1.35}
+.row{display:grid;grid-template-columns:1fr 58mm;gap:7mm;break-inside:avoid;align-items:start}.row figure{margin-top:1mm}
+.row.w{grid-template-columns:1fr 72mm}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:6mm;align-items:start;break-inside:avoid}
+.note,.ex,.warn{padding:3mm 4mm;margin:3mm 0 4mm;break-inside:avoid;font-size:9.8pt}
+.note{background:#e3eae4}.ex{background:#dcf3f0}.warn{background:#ffe6d9}
+.note>:last-child,.ex>:last-child,.warn>:last-child{margin-bottom:0}
+.ex>b:first-child,.warn>b:first-child,.note>b:first-child{display:block;margin-bottom:1mm}
+.ex table{margin-bottom:0}.ex td{border-color:#a9d8d2}
+kbd{font:600 9pt Commissioner;border:.6pt solid #748b85;padding:.2mm 1.3mm;white-space:nowrap}
+code{font:600 9.6pt Commissioner}
+.toc{columns:1;margin-top:2mm}.toc a{display:flex;color:inherit;text-decoration:none;padding:1.75mm 0;border-bottom:.5pt solid #b0c0b7;font-size:11pt}
+.toc a span:first-child{width:10mm;font:600 11pt Tektur;color:#00857d}.toc a span:last-child{margin-left:auto;font:600 11pt Tektur}
+.check{list-style:none;padding-left:0}.check li{padding-left:7mm;position:relative;margin-bottom:1.8mm}.check li::before{content:"";position:absolute;left:0;top:.9mm;width:3.4mm;height:3.4mm;border:.8pt solid #0a2c2b}
+a{color:#006863;text-decoration:none}

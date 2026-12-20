@@ -132,6 +132,9 @@ func initDB() {
 		secType = "BIGINT"
 	}
 	ensureColumn("tariffs", "price_per_hour", numType+" NOT NULL DEFAULT 0")
+	ensureColumn("tariffs", "sell_from", "INTEGER NOT NULL DEFAULT 0")
+	ensureColumn("tariffs", "sell_to", "INTEGER NOT NULL DEFAULT 0")
+	ensureColumn("tariffs", "sell_until", "INTEGER NOT NULL DEFAULT 0")
 	ensureColumn("sessions", "paused_total", secType+" NOT NULL DEFAULT 0")
 	ensureColumn("sessions", "final_seconds", secType+" NOT NULL DEFAULT 0")
 	ensureColumn("sessions", "final_amount", numType+" NOT NULL DEFAULT 0")

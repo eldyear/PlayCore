@@ -985,6 +985,21 @@ public partial class MainWindow : Window
         return known;
     }
 
+    private readonly GameCloser _gameCloser = new();
+    private DateTime? _gamesSince; // когда начали играть: всё запущенное позже — игры гостя
+
+    /// <summary>Игры прошлого гостя закрываются сами: через несколько минут или когда сел другой.</summary>
+    private void CloseOldGames(AgentStatus s)
+    {
+        var playing = !s.Locked && s.SessionId > 0;
+        if (playing) _gamesSince ??= DateTime.Now;
+        if (!_gameCloser.Check(s, NowMs)) return;
+        var since = _gamesSince ?? DateTime.Now;
+        _gamesSince = playing ? DateTime.Now : null;
+        Log.Write(playing ? "сел другой игрок — закрываем прошлые игры" : "время закончилось — закрываем игры");
+        _ = Task.Run(() => CloseApps(since));
+    }
+
     private enum Screen { None, Lock, NoConnection, Launcher, Password }
     private Screen _screen = Screen.None;
 
@@ -1013,6 +1028,7 @@ public partial class MainWindow : Window
         _status = s;
         _clock.Update(s, NowMs);
         _online = true;
+        if (!_maintenance) CloseOldGames(s);
         UpdateSidebar();
         NewsList.ItemsSource = s.Announcements;
         if (_screen == Screen.Lock) ShowLockStatus();
@@ -1640,7 +1656,9 @@ public partial class MainWindow : Window
         "clubshell", "clubagent.service", "faceit", "esportal"
     };
 
-    private static void CloseApps()
+    /// <param name="since">null — закрыть всё; иначе только окна и то, что запустили после этого момента,
+    /// чтобы не трогать фоновые программы из автозапуска.</param>
+    private static void CloseApps(DateTime? since = null)
     {
         var mySession = Process.GetCurrentProcess().SessionId;
         foreach (var p in Process.GetProcesses())
@@ -1650,6 +1668,7 @@ public partial class MainWindow : Window
                 if (p.Id == Process.GetCurrentProcess().Id) continue;
                 if (p.SessionId != mySession) continue;
                 if (ProtectedProcesses.Contains(p.ProcessName)) continue;
+                if (since != null && p.MainWindowHandle == IntPtr.Zero && p.StartTime < since) continue;
                 p.Kill();
             }
             catch { }

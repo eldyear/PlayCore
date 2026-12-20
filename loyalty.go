@@ -44,6 +44,7 @@ type Promo struct {
 	StartsAt        int64   `json:"starts_at"`
 	EndsAt          int64   `json:"ends_at"`
 	MaxUses         int64   `json:"max_uses"`
+	ClientsOnly     bool    `json:"clients_only"` // код на скидку — только клиентам с аккаунтом
 	Uses            int64   `json:"uses"`
 	Active          bool    `json:"active"`
 }
@@ -81,6 +82,7 @@ func migrateLoyalty() {
 		client_id INTEGER NOT NULL DEFAULT 0,
 		created_at INTEGER NOT NULL DEFAULT 0
 	)`)
+	ensureColumn("promos", "clients_only", "INTEGER NOT NULL DEFAULT 0")
 	ensureColumn("sales", "client_id", "INTEGER NOT NULL DEFAULT 0")
 }
 
@@ -142,7 +144,7 @@ func clientLevel(q Q, clientID int64) (Level, bool) {
 
 func loadPromos(q Q, where string, args ...any) ([]Promo, error) {
 	rows, err := q.Query(`SELECT id, kind, name, code, discount_percent, bonus_points, bonus_percent, days, from_min, to_min,
-		starts_at, ends_at, max_uses, uses, active FROM promos `+where, args...)
+		starts_at, ends_at, max_uses, uses, active, clients_only FROM promos `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -150,12 +152,12 @@ func loadPromos(q Q, where string, args ...any) ([]Promo, error) {
 	list := []Promo{}
 	for rows.Next() {
 		var p Promo
-		var active int
+		var active, clientsOnly int
 		if err := rows.Scan(&p.ID, &p.Kind, &p.Name, &p.Code, &p.DiscountPercent, &p.BonusPoints, &p.BonusPercent, &p.Days,
-			&p.FromMin, &p.ToMin, &p.StartsAt, &p.EndsAt, &p.MaxUses, &p.Uses, &active); err != nil {
+			&p.FromMin, &p.ToMin, &p.StartsAt, &p.EndsAt, &p.MaxUses, &p.Uses, &active, &clientsOnly); err != nil {
 			return nil, err
 		}
-		p.Active = active == 1
+		p.Active, p.ClientsOnly = active == 1, clientsOnly == 1
 		list = append(list, p)
 	}
 	return list, rows.Err()
@@ -176,11 +178,7 @@ func (p Promo) inHours(t time.Time) bool {
 	if p.Days != "" && !strings.Contains(p.Days, itoa(int64(day))) {
 		return false
 	}
-	m := int64(t.Hour()*60 + t.Minute())
-	if p.FromMin <= p.ToMin {
-		return m >= p.FromMin && m < p.ToMin
-	}
-	return m >= p.FromMin || m < p.ToMin
+	return inMinutes(p.FromMin, p.ToMin, int64(t.Hour()*60+t.Minute()))
 }
 
 // happyHour — самая большая скидка счастливых часов, действующая сейчас.
@@ -211,6 +209,9 @@ func findCode(q Q, code string, clientID int64) (Promo, error) {
 		return Promo{}, fail(400, "Промокод не найден или больше не действует")
 	}
 	p := list[0]
+	if p.ClientsOnly && clientID <= 0 {
+		return p, fail(400, "Этот промокод — для клиентов с аккаунтом. Выберите клиента")
+	}
 	if clientID > 0 {
 		var n int64
 		q.QueryRow("SELECT COUNT(*) FROM promo_uses WHERE promo_id = ? AND client_id = ?", p.ID, clientID).Scan(&n)
@@ -444,12 +445,12 @@ func promoSaveHandler(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if id > 0 {
 		_, err = db.Exec(`UPDATE promos SET kind=?, name=?, code=?, discount_percent=?, bonus_points=?, bonus_percent=?, days=?, from_min=?, to_min=?,
-			starts_at=?, ends_at=?, max_uses=?, active=? WHERE id=?`,
-			p.Kind, p.Name, p.Code, p.DiscountPercent, p.BonusPoints, p.BonusPercent, p.Days, p.FromMin, p.ToMin, p.StartsAt, p.EndsAt, p.MaxUses, boolToInt(p.Active), id)
+			starts_at=?, ends_at=?, max_uses=?, active=?, clients_only=? WHERE id=?`,
+			p.Kind, p.Name, p.Code, p.DiscountPercent, p.BonusPoints, p.BonusPercent, p.Days, p.FromMin, p.ToMin, p.StartsAt, p.EndsAt, p.MaxUses, boolToInt(p.Active), boolToInt(p.ClientsOnly), id)
 	} else {
-		id, err = insertID(`INSERT INTO promos (kind, name, code, discount_percent, bonus_points, bonus_percent, days, from_min, to_min, starts_at, ends_at, max_uses, active)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			p.Kind, p.Name, p.Code, p.DiscountPercent, p.BonusPoints, p.BonusPercent, p.Days, p.FromMin, p.ToMin, p.StartsAt, p.EndsAt, p.MaxUses, boolToInt(p.Active))
+		id, err = insertID(`INSERT INTO promos (kind, name, code, discount_percent, bonus_points, bonus_percent, days, from_min, to_min, starts_at, ends_at, max_uses, active, clients_only)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			p.Kind, p.Name, p.Code, p.DiscountPercent, p.BonusPoints, p.BonusPercent, p.Days, p.FromMin, p.ToMin, p.StartsAt, p.EndsAt, p.MaxUses, boolToInt(p.Active), boolToInt(p.ClientsOnly))
 	}
 	if err != nil {
 		writeErr(w, 500, "Ошибка БД")

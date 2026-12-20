@@ -24,6 +24,8 @@ public class AgentStatus
     [JsonPropertyName("client_bonus_points")] public long ClientBonusPoints { get; set; }
     [JsonPropertyName("session_started_at")] public long SessionStartedAt { get; set; }
     [JsonPropertyName("session_open")] public bool SessionOpen { get; set; }
+    [JsonPropertyName("session_id")] public long SessionId { get; set; }
+    [JsonPropertyName("close_games_minutes")] public long CloseGamesMinutes { get; set; }
     [JsonPropertyName("server_time")] public long ServerTime { get; set; }
     [JsonPropertyName("background_version")] public long BackgroundVersion { get; set; }
     [JsonPropertyName("commands")] public List<PendingCommand> Commands { get; set; } = new();

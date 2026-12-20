@@ -70,6 +70,7 @@ func loadSettings(q Q) Settings {
 		BookingNoShowMinutes: int64(num("booking_noshow_minutes", 20)),
 		BookingNoShowMode:    noShowMode(m),
 		BookingNoShowFee:     num("booking_noshow_fee", 0),
+		CloseGamesMinutes:    int64(num("close_games_minutes", 5)),
 	}
 }
 
@@ -236,6 +237,7 @@ func settingsPutHandler(w http.ResponseWriter, r *http.Request) {
 		BookingNoShowMinutes *int64   `json:"booking_noshow_minutes"`
 		BookingNoShowMode    *string  `json:"booking_noshow_mode"`
 		BookingNoShowFee     *float64 `json:"booking_noshow_fee"`
+		CloseGamesMinutes    *int64   `json:"close_games_minutes"`
 	}
 	if err := jsonDecode(r, &req); err != nil {
 		writeErr(w, 400, "Некорректный запрос")
@@ -282,7 +284,8 @@ func settingsPutHandler(w http.ResponseWriter, r *http.Request) {
 			setSetting("duration_presets", string(b))
 		}
 	}
-	for key, v := range map[string]*int64{"booking_hold_minutes": req.BookingHoldMinutes, "booking_noshow_minutes": req.BookingNoShowMinutes} {
+	for key, v := range map[string]*int64{"booking_hold_minutes": req.BookingHoldMinutes, "booking_noshow_minutes": req.BookingNoShowMinutes,
+		"close_games_minutes": req.CloseGamesMinutes} {
 		if v != nil && *v >= 0 && *v <= 24*60 {
 			setSetting(key, strconv.FormatInt(*v, 10))
 		}

@@ -3,7 +3,9 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"math"
+	"time"
 )
 
 // Расчёты клуба. Правила:
@@ -53,10 +55,10 @@ func record(q Q, t txRecord) error {
 
 func loadTariff(q Q, id int64) (Tariff, bool) {
 	var t Tariff
-	var active int
-	err := q.QueryRow("SELECT id, name, kind, price_per_minute, price_per_hour, duration_minutes, package_price, active FROM tariffs WHERE id = ?", id).
-		Scan(&t.ID, &t.Name, &t.Kind, &t.PricePerMinute, &t.PricePerHour, &t.DurationMinutes, &t.PackagePrice, &active)
-	t.Active = active == 1
+	var active, until int
+	err := q.QueryRow("SELECT id, name, kind, price_per_minute, price_per_hour, duration_minutes, package_price, active, sell_from, sell_to, sell_until FROM tariffs WHERE id = ?", id).
+		Scan(&t.ID, &t.Name, &t.Kind, &t.PricePerMinute, &t.PricePerHour, &t.DurationMinutes, &t.PackagePrice, &active, &t.SellFrom, &t.SellTo, &until)
+	t.Active, t.SellUntil = active == 1, until == 1
 	return t, err == nil && t.Active
 }
 
@@ -83,6 +85,41 @@ func resolveTariff(q Q, st Settings, tariffID, pcID int64) (Tariff, error) {
 	}
 	return defaultTariff(st), nil
 }
+
+// sellNow проверяет часы продажи пакета. from — когда начнётся купленное время (при продлении — конец
+// нынешнего). Если пакет заканчивается вместе с часами продажи, лишнее время отрезается.
+func sellNow(t Tariff, now, from int64) (Tariff, error) {
+	if t.Kind != TariffPackage || t.SellFrom == t.SellTo {
+		return t, nil
+	}
+	at := time.Unix(now, 0)
+	if !inMinutes(t.SellFrom, t.SellTo, int64(at.Hour()*60+at.Minute())) {
+		return t, fail(400, "Пакет «"+t.Name+"» продаётся с "+hhmm(t.SellFrom)+" до "+hhmm(t.SellTo))
+	}
+	if !t.SellUntil {
+		return t, nil
+	}
+	end := time.Date(at.Year(), at.Month(), at.Day(), int(t.SellTo/60), int(t.SellTo%60), 0, 0, at.Location())
+	if end.Unix() <= now {
+		end = time.Date(at.Year(), at.Month(), at.Day()+1, int(t.SellTo/60), int(t.SellTo%60), 0, 0, at.Location())
+	}
+	left := (end.Unix() - max(now, from) + 59) / 60
+	if left <= 0 {
+		return t, fail(400, "Пакет «"+t.Name+"» действует только до "+hhmm(t.SellTo))
+	}
+	t.DurationMinutes = min(t.DurationMinutes, left)
+	return t, nil
+}
+
+// inMinutes — минута суток внутри промежутка, в том числе через полночь (22:00–02:00).
+func inMinutes(from, to, m int64) bool {
+	if from <= to {
+		return m >= from && m < to
+	}
+	return m >= from || m < to
+}
+
+func hhmm(m int64) string { return fmt.Sprintf("%02d:%02d", m/60%24, m%60) }
 
 func defaultTariff(st Settings) Tariff {
 	return Tariff{Name: "Стандарт", Kind: TariffHourly, PricePerMinute: st.DefaultPricePerMin, Active: true}
@@ -423,6 +460,9 @@ func startSession(q Q, p startParams) (Session, error) {
 		return Session{}, err
 	}
 	t, err := resolveTariff(q, st, p.TariffID, p.PCID)
+	if err == nil {
+		t, err = sellNow(t, nowUnix(), 0)
+	}
 	if err != nil {
 		return Session{}, err
 	}
@@ -523,7 +563,14 @@ func extendTariff(q Q, st Settings, s Session, tariffID int64) (Tariff, error) {
 		if err == nil && t.Kind == TariffOpen {
 			err = fail(400, "Нельзя продлить сеанс открытым тарифом")
 		}
-		return t, err
+		if err != nil {
+			return t, err
+		}
+		end := s.EndsAt
+		if s.Status == SessionPaused { // на паузе конец сеанса отодвигается
+			end += nowUnix() - s.PausedAt
+		}
+		return sellNow(t, nowUnix(), end)
 	}
 	if t, ok := loadTariff(q, s.TariffID); ok && t.Kind != TariffPackage {
 		return withZonePrice(q, t, pcZoneID(q, s.PCID)), nil

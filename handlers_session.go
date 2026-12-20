@@ -77,7 +77,9 @@ func sessionQuoteHandler(w http.ResponseWriter, r *http.Request) {
 			t, err = extendTariff(db, st, s, req.TariffID)
 		}
 	} else {
-		t, err = resolveTariff(db, st, req.TariffID, req.PCID)
+		if t, err = resolveTariff(db, st, req.TariffID, req.PCID); err == nil {
+			t, err = sellNow(t, nowUnix(), 0)
+		}
 	}
 	var disc discount
 	if err == nil {
