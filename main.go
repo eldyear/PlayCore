@@ -30,6 +30,10 @@ var favicon []byte
 func main() {
 	initLogFile()
 	loadEnv()
+	if !supervised() && os.Getenv("VEXEL_SUPERVISE") != "0" {
+		os.Exit(supervise())
+	}
+	log.Printf("Vexel %s", version)
 	initDB()
 
 	// Начальный администратор и демо-данные
@@ -81,8 +85,8 @@ func buildHandler() http.Handler { return limitBody(buildMux()) }
 
 func loadEnv() {
 	// .env рядом с exe (Windows) и в рабочем каталоге (Docker)
-	if exe, err := os.Executable(); err == nil {
-		_ = godotenv.Load(filepath.Join(filepath.Dir(exe), ".env"))
+	if dir, err := exeDir(); err == nil {
+		_ = godotenv.Load(filepath.Join(dir, ".env"))
 	}
 	_ = godotenv.Load()
 }
@@ -93,11 +97,11 @@ func resolvePath(path string) string {
 	if path == "" || filepath.IsAbs(path) {
 		return path
 	}
-	exe, err := os.Executable()
+	dir, err := exeDir()
 	if err != nil {
 		return path
 	}
-	return filepath.Join(filepath.Dir(exe), path)
+	return filepath.Join(dir, path)
 }
 
 func getPort() string {
@@ -114,6 +118,7 @@ func buildMux() *http.ServeMux {
 	// --- Публичное ---
 	mux.HandleFunc("POST /api/login", loginHandler)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(runHeader, os.Getenv(envRun)) // сторож отличает свой процесс от чужого на том же порту
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /agent/status/{id}", agentStatusHandler)
@@ -264,7 +269,24 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("GET /api/agent/pair/{code}", agentPairPollHandler)
 	mux.HandleFunc("GET /api/pair/waiting", adminMiddleware(pairListHandler))
 	mux.HandleFunc("POST /api/pcs/{id}/pair", adminMiddleware(pcPairHandler))
+
+	// Общий образ (бездисковые ПК): ПК узнаётся по MAC
+	mux.HandleFunc("POST /api/agent/identify", agentIdentifyHandler)
+	mux.HandleFunc("GET /api/mac/waiting", adminMiddleware(macWaitingHandler))
+	mux.HandleFunc("POST /api/mac/image-key", adminMiddleware(imageKeyHandler))
+	mux.HandleFunc("POST /api/pcs/{id}/mac-bind", adminMiddleware(pcMacBindHandler))
+	mux.HandleFunc("DELETE /api/pcs/{id}/mac-bind", adminMiddleware(pcMacUnbindHandler))
 	mux.HandleFunc("POST /api/pcs/{id}/exit-password", adminMiddleware(pcExitPasswordHandler))
+
+	// Обновления лаунчера и сервера
+	mux.HandleFunc("GET /api/updates", ownerMiddleware(updatesGetHandler))
+	mux.HandleFunc("POST /api/updates", ownerMiddleware(updateUploadHandler))
+	mux.HandleFunc("POST /api/updates/launcher", ownerMiddleware(launcherRolloutHandler))
+	mux.HandleFunc("POST /api/updates/server", ownerMiddleware(serverApplyHandler))
+	mux.HandleFunc("POST /api/updates/server/rollback", ownerMiddleware(serverRollbackHandler))
+	mux.HandleFunc("GET /agent/update/{id}", agentUpdateHandler)
+	mux.HandleFunc("GET /agent/update/{id}/file", agentUpdateFileHandler)
+	mux.HandleFunc("POST /agent/update/{id}/result", agentUpdateResultHandler)
 
 	// Пользователи (только админ)
 	mux.HandleFunc("GET /api/users", adminMiddleware(usersListHandler))

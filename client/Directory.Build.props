@@ -1,0 +1,9 @@
+<Project>
+  <!-- Одна версия на сервер и лаунчер: файл VERSION в корне. Сборка в Docker видит только client/, ей версию передаёт build.sh. -->
+  <PropertyGroup>
+    <VersionFile>$(MSBuildThisFileDirectory)../VERSION</VersionFile>
+    <Version Condition="'$(Version)' == '' and Exists('$(VersionFile)')">$([System.IO.File]::ReadAllText('$(VersionFile)').Trim())</Version>
+    <Version Condition="'$(Version)' == ''">0.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

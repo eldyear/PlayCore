@@ -2180,13 +2180,15 @@
 
     // --- Компьютеры (ПК) ---
     async function renderPcs(el) {
-      const [r, tr, , wt] = await Promise.all([api('/api/pcs'), cache.tariffs.length ? Promise.resolve(null) : api('/api/tariffs').catch(() => null), loadZones(), isAdminPlus() ? api('/api/pair/waiting').catch(() => null) : Promise.resolve(null)]);
-      const waiting = (wt && wt.waiting) || [];
+      const [r, tr, , wt, mw] = await Promise.all([api('/api/pcs'), cache.tariffs.length ? Promise.resolve(null) : api('/api/tariffs').catch(() => null), loadZones(), isAdminPlus() ? api('/api/pair/waiting').catch(() => null) : Promise.resolve(null), isAdminPlus() ? api('/api/mac/waiting').catch(() => null) : Promise.resolve(null)]);
+      const allWaiting = (wt && wt.waiting) || [], waiting = allWaiting.filter(x => x.kind !== 'pc'), pcWaiting = allWaiting.filter(x => x.kind === 'pc');
+      cache.macWaiting = (mw && mw.waiting) || [];
+      cache.hasImageKey = !!(mw && mw.image_key);
       cache.pcs = r.pcs || [];
       if (tr && tr.tariffs) cache.tariffs = tr.tariffs;
       const rows = cache.pcs.map(p => `
         <tr class="border-t border-vx-line/50 hover:bg-vx-ink/5">
-          <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(p.name)}</div><div class="text-xs text-vx-ink2">${esc(p.zone || '')}${p.kind === 'console' ? ' · консоль' : ''}</div></td>
+          <td class="px-4 py-3"><div class="font-medium text-vx-ink">${esc(p.name)}</div><div class="text-xs text-vx-ink2">${esc(p.zone || '')}${p.kind === 'console' ? ' · консоль' : ''}${p.mac_bound ? ' · по MAC ' + esc(p.mac_bound) : ''}</div></td>
           <td class="px-4 py-3"><span class="${pcStatusBadge(p.status, p.session_paused)}">${pcStatusLabel(p.status, p.session_paused)}</span></td>
           <td class="px-4 py-3 text-vx-ink2">${p.client_name ? esc(p.client_name) : '—'}</td>
           <td class="px-4 py-3 text-vx-ink2">${p.tariff_id ? (esc(cache.tariffs.find(t => t.id === p.tariff_id)?.name || '') || '#' + p.tariff_id) : 'цена зоны'}</td>
@@ -2194,12 +2196,15 @@
             btnGhost('Изменить', `editPc(${p.id})`),
             p.kind === 'console' ? btnPrimary('Привязать ТВ', `pairTv(${p.id})`) : btnGhost('Токен', `rotatePcToken(${p.id})`),
             ...(p.kind === 'console' ? [btnGhost('Пароль выхода', `tvExitPassword(${p.id})`)] : []),
+            ...(p.mac_bound ? [btnGhost('Отвязать MAC', `unbindMac(${p.id})`)] : []),
             btnDanger('Удалить', `deletePc(${p.id})`)
           ])}</td>
         </tr>`).join('');
-      el.innerHTML = `<div class="flex items-center justify-between gap-4 mb-5"><h2 class="text-[28px] leading-tight font-semibold">Компьютеры и консоли</h2>${isAdminPlus() ? `<div class="flex gap-2"><button onclick="connectTv()" class="btn">Подключить ТВ по коду</button><button onclick="addPc()" class="btn main">Добавить</button></div>` : ''}</div>`
+      el.innerHTML = `<div class="flex items-center justify-between gap-4 mb-5"><h2 class="text-[28px] leading-tight font-semibold">Компьютеры и консоли</h2>${isAdminPlus() ? `<div class="flex gap-2 flex-wrap justify-end"><button onclick="imageFile()" class="btn">Общий образ</button><button onclick="connectTv()" class="btn">Подключить ТВ</button><button onclick="connectPc()" class="btn">Подключить ПК</button><button onclick="addPc()" class="btn main">Добавить</button></div>` : ''}</div>`
         + (waiting.length ? `<div class="bg-vx-plate p-4 mb-4 flex items-center justify-between gap-4"><div><b>Телевизор ждёт подключения:</b> ${waiting.map(x => esc(x.device || 'ТВ')).join(', ')}. Введите код с его экрана.</div><button onclick="connectTv()" class="btn main">Ввести код</button></div>` : '')
-        + `<div class="text-sm text-vx-ink2 mb-3">Компьютер: «Добавить» — панель выдаст файл agent.json для лаунчера («Токен» — новый, если файл потерян). Консоль: откройте на телевизоре Vexel TV, он покажет код из 6 цифр — нажмите «Подключить ТВ по коду».</div>` + tbl(['ПК', 'Статус', 'Клиент', 'Тариф', ''], rows || emptyRow(5));
+        + (pcWaiting.length ? `<div class="bg-vx-plate p-4 mb-4 flex items-center justify-between gap-4"><div><b>Компьютер ждёт подключения:</b> ${pcWaiting.map(x => esc(x.device || 'ПК')).join(', ')}. Введите код с его экрана.</div><button onclick="connectPc()" class="btn main">Ввести код</button></div>` : '')
+        + (cache.macWaiting.length ? `<div class="bg-vx-plate p-4 mb-4"><b>Компьютеры из общего образа ждут привязки</b>${cache.macWaiting.map((x, i) => `<div class="flex items-center justify-between gap-4 mt-2"><div>${esc(x.mac)} <span class="text-vx-ink2">${esc(x.host)}</span></div><button onclick="bindMac(${i})" class="btn main">Привязать</button></div>`).join('')}</div>` : '')
+        + `<div class="text-sm text-vx-ink2 mb-3">Компьютер: запустите на нём VexelSetup.exe и нажмите здесь «Подключить ПК» — понадобится код с экрана. Можно и без кода: «Добавить» выдаст файл agent.json («Токен» — новый, если файл потерян). Бездисковые: «Общий образ» — один agent.json на всех, ПК узнаётся по MAC. Консоль: откройте на телевизоре Vexel TV, он покажет код из 6 цифр — нажмите «Подключить ТВ».</div>` + tbl(['ПК', 'Статус', 'Клиент', 'Тариф', ''], rows || emptyRow(5));
     }
     function pcStatusLabel(status, paused) { if (paused) return 'Пауза'; return { busy: 'Занят', free: 'Свободен', offline: 'Выключен', reserved: 'Забронирован', maintenance: 'В обслуживании' }[status] || status; }
     function pcStatusBadge(status, paused) { return 'chip ' + (paused ? '' : { busy: 'play', maintenance: 'warn', reserved: 'warn' }[status] || ''); }
@@ -2235,10 +2240,46 @@
         + '<p class="text-sm text-vx-ink2">Телевизор получит новый пароль в течение нескольких секунд, если он включён и на связи. Старый пароль перестанет работать. Пароль администратора панели подходит всегда, когда ТВ на связи.</p>',
         d => api('/api/pcs/' + id + '/exit-password', { method: 'POST', body: JSON.stringify({ password: d.password }) }), 'Сменить пароль');
     }
+    async function waitingDevices(kind) {
+      const r = await api('/api/pair/waiting').catch(() => ({}));
+      return (r.waiting || []).filter(x => (x.kind || 'console') === kind);
+    }
+    // Подключить ПК: код из мастера установки + место (новое или существующее)
+    async function connectPc() {
+      if (!cache.zones || !cache.zones.length) await loadZones();
+      const w = await waitingDevices('pc');
+      const places = (cache.pcs || []).filter(p => p.kind !== 'console');
+      let n = places.length + 1;
+      const nm = i => 'PC-' + String(i).padStart(2, '0');
+      while (places.some(p => p.name === nm(n))) n++;
+      openSectionModal('Подключить компьютер',
+        (w.length ? `<p class="text-sm">Ждут подключения: <b>${w.map(x => esc(x.device || 'ПК')).join(', ')}</b></p>` : '<p class="text-sm text-vx-ink2">Запустите на компьютере VexelSetup.exe и укажите адрес сервера — он покажет код из 6 цифр.</p>')
+        + fi('code', 'Код с экрана компьютера', '', { placeholder: '123 456' })
+        + fs('place', 'Какое это место в зале', [{ v: 'new', l: 'Новое место' }].concat(places.map(p => ({ v: String(p.id), l: p.name }))), 'new')
+        + fi('name', 'Название нового места', nm(n), { placeholder: 'PC-01' })
+        + fs('zone_id', 'Зона нового места', cache.zones.map(z => ({ v: String(z.id), l: z.name })), String(cache.zones[0]?.id || ''))
+        + '<p class="text-sm text-vx-ink2">Название и зона нужны только для нового места. Если выбрать существующее, компьютер, подключённый к нему раньше, потеряет доступ.</p>',
+        async d => {
+          const code = d.code.replace(/\D/g, '');
+          if (code.length !== 6) throw new Error('Код — 6 цифр с экрана компьютера');
+          let id = parseInt(d.place, 10), created = false;
+          if (d.place === 'new') {
+            if (!d.name.trim()) throw new Error('Укажите название места');
+            id = (await api('/api/pcs', { method: 'POST', body: JSON.stringify({ name: d.name.trim(), zone_id: parseInt(d.zone_id, 10) || 0 }) })).id;
+            created = true;
+          }
+          try {
+            await api('/api/pcs/' + id + '/pair', { method: 'POST', body: JSON.stringify({ code }) });
+          } catch (err) {
+            if (created) await api('/api/pcs/' + id, { method: 'DELETE' }).catch(() => {}); // код неверный — не оставляем пустое место
+            throw err;
+          }
+        }, 'Подключить');
+    }
     // Подключить ТВ: код + место (существующая консоль или новая) + аварийный пароль
     async function connectTv() {
       if (!cache.zones || !cache.zones.length) await loadZones();
-      const w = (await api('/api/pair/waiting').catch(() => ({ waiting: [] }))).waiting || [];
+      const w = await waitingDevices('console');
       const places = (cache.pcs || []).slice().sort((a, b) => (b.kind === 'console') - (a.kind === 'console'));
       const opts = [{ v: 'new', l: 'Новая консоль' }].concat(places.map(p => ({ v: String(p.id), l: p.name + (p.kind === 'console' ? ' · консоль' : ' · сейчас компьютер') })));
       const firstConsole = places.find(p => p.kind === 'console');
@@ -2272,7 +2313,7 @@
     // Привязка ТВ: код с экрана Vexel TV + аварийный пароль выхода
     async function pairTv(id, name) {
       name = name || cache.pcs.find(p => p.id === id)?.name || '';
-      const w = (await api('/api/pair/waiting').catch(() => ({ waiting: [] }))).waiting || [];
+      const w = await waitingDevices('console');
       const hint = w.length ? `<p class="text-sm text-vx-ink2">Ждут привязки: ${w.map(x => esc(x.device || 'ТВ')).join(', ')}</p>` : '<p class="text-sm text-vx-ink2">Откройте Vexel TV на телевизоре — он покажет код из 6 цифр.</p>';
       openSectionModal('Привязать ТВ к «' + name + '»', hint
         + fi('code', 'Код с экрана телевизора', '', { placeholder: '123 456' })
@@ -2281,24 +2322,83 @@
         d => api('/api/pcs/' + id + '/pair', { method: 'POST', body: JSON.stringify({ code: d.code, password: d.password }) })
           .then(r => showToast('Подключено: ' + (r.device || 'ТВ'), 'success')), 'Привязать');
     }
+    // Бездисковый режим: машина из общего образа назвала MAC — указываем, какое это место
+    function bindMac(i) {
+      const m = cache.macWaiting[i]; if (!m) return;
+      const pcs = (cache.pcs || []).filter(p => p.kind !== 'console');
+      // место, где этот MAC уже вписан для Wake-on-LAN, предлагаем сразу
+      const hex = s => (s || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+      const same = pcs.find(p => hex(p.mac) === hex(m.mac));
+      const opts = [{ v: '', l: 'Выберите место' }, { v: 'new', l: 'Новый компьютер' }].concat(pcs.map(p => ({ v: String(p.id), l: p.name + (p.mac_bound ? ' · сейчас ' + p.mac_bound : '') })));
+      openSectionModal('Привязать ' + m.mac, (m.host ? `<p class="text-sm">Имя в сети: <b>${esc(m.host)}</b></p>` : '')
+        + fs('place', 'Какое это место в зале', opts, same ? String(same.id) : '')
+        + fi('name', 'Название нового компьютера', '', { placeholder: 'PC-07' })
+        + fs('zone_id', 'Зона нового компьютера', cache.zones.map(z => ({ v: String(z.id), l: z.name })), String(cache.zones[0]?.id || ''))
+        + '<p class="text-sm text-vx-ink2">MAC написан на экране самого компьютера. Название и зона нужны только для нового. Если место уже привязано к другой машине, прежняя отключится.</p>',
+        async d => {
+          if (!d.place) throw new Error('Выберите место');
+          let id = parseInt(d.place, 10), created = false;
+          if (d.place === 'new') {
+            if (!d.name.trim()) throw new Error('Укажите название компьютера');
+            id = (await api('/api/pcs', { method: 'POST', body: JSON.stringify({ name: d.name.trim(), kind: 'pc', zone_id: parseInt(d.zone_id, 10) || 0 }) })).id;
+            created = true;
+          }
+          try {
+            await api('/api/pcs/' + id + '/mac-bind', { method: 'POST', body: JSON.stringify({ mac: m.mac }) });
+          } catch (err) {
+            if (created) await api('/api/pcs/' + id, { method: 'DELETE' }).catch(() => {});
+            throw err;
+          }
+        }, 'Привязать');
+    }
+    function unbindMac(id) {
+      const p = cache.pcs.find(x => x.id === id); if (!p) return;
+      if (!confirm('Отвязать «' + p.name + '» от MAC ' + p.mac_bound + '? Компьютер из общего образа снова попросит привязку.')) return;
+      api('/api/pcs/' + id + '/mac-bind', { method: 'DELETE' }).then(() => { showToast('MAC отвязан', 'info'); renderSection('pcs'); }).catch(err => showToast(err.message, 'info'));
+    }
+    // agent.json для общего образа: один файл на все ПК
+    function imageFile() {
+      openInfoModal('Общий образ', `<p>Один <b>agent.json</b> на все компьютеры: положите его в папку лаунчера внутри образа. Каждый ПК сервер узнаёт по MAC, новый нужно один раз привязать здесь.</p>`
+        + agentFileFields()
+        + (cache.hasImageKey ? '<p class="text-sm">Ключ уже выпущен. Новый файл <b>отменит прежний</b>: замените его в образе, иначе после перезагрузки ПК не подключатся.</p>' : '')
+        + `<button type="button" id="agent-dl" class="btn main w-full">Скачать agent.json для образа</button>`);
+      document.getElementById('agent-dl').onclick = async () => {
+        const base = agentFileBase(); if (!base) return;
+        if (cache.hasImageKey && !confirm('Выпустить новый ключ? Файл в нынешнем образе перестанет работать.')) return;
+        try {
+          const r = await api('/api/mac/image-key', { method: 'POST' });
+          cache.hasImageKey = true;
+          downloadAgentFile({ ...base, bind: 'mac', image_key: r.image_key });
+        } catch (err) { showToast(err.message, 'info'); }
+      };
+    }
+    function agentFileFields() {
+      const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+      return fi('agent-url', 'Адрес сервера в сети клуба', local ? '' : location.origin, { placeholder: 'http://192.168.1.10:8080' })
+        + fi('agent-pass', 'Аварийный пароль выхода из лаунчера', '', { placeholder: 'не меньше 6 символов' }) + `<p class="text-sm text-vx-ink2 -mt-2 mb-4">Нужен, чтобы выйти в Windows, когда нет связи с сервером. Без него лаунчер не установится.</p>`;
+    }
+    // общая часть agent.json из полей формы; null — поля заполнены неверно
+    function agentFileBase() {
+      const url = document.getElementById('agent-url').value.trim().replace(/\/$/, '');
+      if (!/^https?:\/\/.+/.test(url)) { showToast('Укажите адрес сервера, например http://192.168.1.10:8080'); return null; }
+      const pass = document.getElementById('agent-pass').value;
+      if (pass.trim().length < 6 || /^CHANGE_ME/.test(pass)) { showToast('Задайте аварийный пароль, не меньше 6 символов'); return null; }
+      return { server_url: url, poll_seconds: 2, low_threshold_minutes: 10, games_folder: '', games: [], exclude_games: [], nvidia_command: '', local_admin_password: pass };
+    }
+    function downloadAgentFile(cfg) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' }));
+      a.download = 'agent.json';
+      a.click();
+    }
     // Готовый agent.json: не нужно переписывать токен руками
     function showAgentFile(id, name, token) {
-      const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-      openInfoModal('Подключить «' + esc(name) + '»', `<p>Положите файл <b>agent.json</b> в папку лаунчера на этом компьютере. Токен показывается один раз.</p>`
-        + fi('agent-url', 'Адрес сервера в сети клуба', local ? '' : location.origin, { placeholder: 'http://192.168.1.10:8080' })
-        + fi('agent-pass', 'Аварийный пароль выхода из лаунчера', '', { placeholder: 'не меньше 6 символов' }) + `<p class="text-sm text-vx-ink2 -mt-2 mb-4">Нужен, чтобы выйти в Windows, когда нет связи с сервером. Без него лаунчер не установится.</p>`
+      openInfoModal('Подключить «' + name + '»', `<p>Положите файл <b>agent.json</b> в папку лаунчера на этом компьютере. Токен показывается один раз.</p>`
+        + agentFileFields()
         + `<button type="button" id="agent-dl" class="btn main w-full">Скачать agent.json</button><div class="text-sm text-vx-ink2 break-all">Токен: <span style="user-select:all">${esc(token)}</span></div>`);
-      document.getElementById('section-modal-title').textContent = 'Подключить «' + name + '»';
       document.getElementById('agent-dl').onclick = () => {
-        const url = document.getElementById('agent-url').value.trim().replace(/\/$/, '');
-        if (!/^https?:\/\/.+/.test(url)) { showToast('Укажите адрес сервера, например http://192.168.1.10:8080'); return; }
-        const pass = document.getElementById('agent-pass').value;
-        if (pass.trim().length < 6 || /^CHANGE_ME/.test(pass)) { showToast('Задайте аварийный пароль, не меньше 6 символов'); return; }
-        const cfg = { server_url: url, pc_id: id, pc_token: token, poll_seconds: 2, low_threshold_minutes: 10, games_folder: '', games: [], exclude_games: [], nvidia_command: '', local_admin_password: pass };
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' }));
-        a.download = 'agent.json';
-        a.click();
+        const base = agentFileBase();
+        if (base) downloadAgentFile({ ...base, pc_id: id, pc_token: token });
       };
     }
     function editPc(id) {
@@ -2346,8 +2446,85 @@
             + fi('notify_low_minutes', 'Порог «мало времени» (мин)', s.notify_low_minutes, { type: 'number', int: true })
             + `<button type="button" onclick="testTelegram()" class="btn">Отправить тестовое сообщение</button>`)}
           <button onclick="saveSettings()" class="btn main">Сохранить настройки</button>
+          ${isOwnerPlus() ? '<div id="updates-box"></div>' : ''}
         </div>`;
+      if (isOwnerPlus()) loadUpdates();
       document.getElementById('booking_noshow_mode').onchange = e => document.getElementById('noshow-fee-wrap').classList.toggle('hidden', e.target.value !== 'fee');
+    }
+    // --- Обновления лаунчера и сервера (владелец) ---
+    let updatesTimer = 0;
+    async function loadUpdates() {
+      clearTimeout(updatesTimer);
+      const box = document.getElementById('updates-box');
+      if (!box) return; // ушли из настроек
+      try { cache.updates = await api('/api/updates'); box.innerHTML = updatesHtml(cache.updates); } catch (e) { if (!box.innerHTML) box.textContent = e.message; }
+      updatesTimer = setTimeout(loadUpdates, 10000);
+    }
+    function updatesHtml(u) {
+      const l = u.launcher;
+      const states = {
+        current: ['play', 'Обновлён'], off: ['', l ? 'Старая версия' : 'Пакет не загружен'], wait: ['warn', 'Обновится в течение минуты'],
+        busy: ['warn', 'Ждёт, пока ПК освободится'], installing: ['warn', 'Устанавливается'], error: ['bad', 'Не установилось'],
+        manual: ['', 'Поставьте новую версию вручную'], silent: ['bad', 'Не отвечает служба-сторож'], image: ['', 'Общий образ: обновите сам образ']
+      };
+      const pcs = u.pcs.map(p => {
+        const [cls, text] = states[p.state] || ['', p.state];
+        const can = l && (p.state === 'off' || p.state === 'error');
+        return `<tr class="border-t border-vx-line/50"><td class="px-4 py-3 font-medium">${esc(p.name)}</td><td class="px-4 py-3 text-vx-ink2">${esc(p.version || '—')}</td>
+          <td class="px-4 py-3"><span class="chip ${cls}">${text}</span>${p.error ? `<div class="text-xs text-vx-ink2 mt-1">${esc(p.error)}</div>` : ''}</td>
+          <td class="px-4 py-3">${rowBtns(can ? [btnGhost(p.state === 'error' ? 'Повторить' : 'Обновить', `rolloutLauncher({ pc_id: ${p.id} })`)] : [])}</td></tr>`;
+      }).join('');
+      const active = l && (l.all || u.pcs.some(p => ['wait', 'busy', 'installing'].includes(p.state)));
+      return card('Обновления',
+        `<div class="flex items-center justify-between gap-4 flex-wrap"><div class="text-sm text-vx-ink2">Пакеты .vxu подписаны: чужой или повреждённый файл не примется. Загрузка сама ничего не устанавливает.</div>
+          <label class="btn main cursor-pointer" id="upd-upload">Загрузить пакет<input type="file" accept=".vxu" class="hidden" onchange="uploadUpdate(this)"></label></div>`
+        + (u.server_error ? `<div class="p-3 bg-vx-well"><span class="chip bad">Откат</span> ${esc(u.server_error)}</div>` : '')
+        + `<div class="flex items-center justify-between gap-4 flex-wrap border-t border-vx-line pt-4"><div><b>Сервер и панель ${esc(u.version)}</b>
+            <div class="text-sm text-vx-ink2">${u.server ? 'Загружена версия ' + esc(u.server) : 'Новой версии не загружено'}${u.supervised ? '' : '. Запущен без сторожа: обновляется только вручную'}</div></div>
+            <div class="flex gap-2">${u.can_rollback ? `<button type="button" onclick="rollbackServer()" class="btn">Вернуть прежнюю</button>` : ''}${u.server && u.supervised ? `<button type="button" onclick="applyServer()" class="btn main">Обновить до ${esc(u.server)}</button>` : ''}</div></div>`
+        + `<div class="flex items-center justify-between gap-4 flex-wrap border-t border-vx-line pt-4"><div><b>Лаунчер${l ? ' ' + esc(l.version) : ''}</b>
+            <div class="text-sm text-vx-ink2">${l ? (l.all ? 'Раздаётся всем ПК' : 'Сначала обновите один ПК и проверьте его, потом остальные') : 'Пакет не загружен'}. ПК обновляется, только когда свободен; если новая версия не запустится, вернётся прежняя.</div></div>
+            <div class="flex gap-2">${active ? `<button type="button" onclick="rolloutLauncher({ stop: true })" class="btn">Остановить</button>` : ''}${l && (!l.all || u.pcs.some(p => p.state === 'error')) ? `<button type="button" onclick="rolloutLauncher({ all: true })" class="btn main">Обновить все</button>` : ''}</div></div>`
+        + tbl(['ПК', 'Версия', 'Состояние', ''], pcs || emptyRow(4)));
+    }
+    async function uploadUpdate(input) {
+      const f = input.files[0]; if (!f) return;
+      clearTimeout(updatesTimer); // перерисовка не должна стереть надпись
+      document.getElementById('upd-upload').firstChild.textContent = 'Загружается…';
+      try {
+        const r = await api('/api/updates', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+        showToast((r.kind === 'launcher' ? 'Лаунчер ' : 'Сервер ') + r.version + ' загружен', 'success');
+      } catch (e) { showToast(e.message, 'info'); }
+      loadUpdates();
+    }
+    async function rolloutLauncher(body) {
+      if (body.all && !confirm('Обновить лаунчер на всех ПК? Каждый обновится, когда освободится.')) return;
+      try { await api('/api/updates/launcher', { method: 'POST', body: JSON.stringify(body) }); } catch (e) { showToast(e.message, 'info'); }
+      loadUpdates();
+    }
+    async function applyServer() {
+      const u = cache.updates;
+      if (!confirm('Обновить сервер до ' + u.server + '? Панель перезапустится за несколько секунд, сеансы продолжатся. '
+        + (u.db_backup ? 'Копия базы сохранится в data/backups.' : 'ВНИМАНИЕ: копию PostgreSQL сделайте сами (pg_dump).'))) return;
+      await restartServer('/api/updates/server', u.version);
+    }
+    async function rollbackServer() {
+      const u = cache.updates;
+      if (!confirm('Вернуть прежнюю версию сервера? База останется текущей.')) return;
+      await restartServer('/api/updates/server/rollback', u.version);
+    }
+    async function restartServer(path, was) {
+      clearTimeout(updatesTimer);
+      try { await api(path, { method: 'POST' }); } catch (e) { showToast(e.message, 'info'); loadUpdates(); return; }
+      const box = document.getElementById('updates-box');
+      if (box) box.innerHTML = card('Обновления', '<div>Сервер перезапускается. Страница откроется сама…</div>');
+      for (let i = 0; i < 90; i++) { // вместе с возможным откатом — до двух с лишним минут
+        await new Promise(r => setTimeout(r, 2000));
+        let u; try { u = await api('/api/updates'); } catch (e) { continue; }
+        if (u.version !== was) { location.reload(); return; }      // панель тоже новая
+        if (u.server_error) break;
+      }
+      loadUpdates();
     }
     function coversHtml(covers) {
       return `<div class="grid grid-cols-3 gap-2">

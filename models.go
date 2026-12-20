@@ -77,6 +77,7 @@ type PC struct {
 	GPU                string  `json:"gpu"`
 	Maintenance        bool    `json:"maintenance"` // режим обслуживания
 	MAC                string  `json:"mac"`         // MAC-адрес для Wake-on-LAN
+	MACBound           string  `json:"mac_bound"`   // подтверждённый MAC для общего образа (бездисковый режим)
 	Disks              []Disk  `json:"disks"`       // диски (от агента)
 	ShellOk            bool    `json:"shell_ok"`    // оболочка-киоск на месте (false = снят шелл)
 	Kind               string  `json:"kind"`        // pc | console (приставка с Vexel TV)

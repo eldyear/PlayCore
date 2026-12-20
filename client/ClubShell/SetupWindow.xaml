@@ -1,0 +1,54 @@
+<Window x:Class="Club.Shell.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Настройка Vexel" Width="560" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Plate}" FontFamily="{StaticResource TextFont}" FontSize="16" Foreground="{StaticResource Ink}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Loaded="Window_Loaded" Closing="Window_Closing">
+    <StackPanel>
+        <Border Background="{StaticResource Bar}" Padding="36,22"><Rectangle Width="150" Height="24" Fill="{StaticResource LogoBrush}" HorizontalAlignment="Left"/></Border>
+        <Grid Margin="36,26,36,34" MinHeight="330">
+
+            <!-- 1. Адрес сервера -->
+            <StackPanel x:Name="AddressStep">
+                <TextBlock Text="Подключите компьютер к клубу" FontSize="24" FontWeight="Bold"/>
+                <TextBlock Text="Адрес сервера Vexel" Style="{StaticResource Label}"/>
+                <TextBox x:Name="AddressBox" KeyDown="Field_KeyDown"/>
+                <TextBlock Text="Как в браузере, когда вы открываете панель. Например, 192.168.1.10:8080" FontSize="14" Foreground="{StaticResource InkDim}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                <TextBlock Text="Аварийный пароль выхода" Style="{StaticResource Label}"/>
+                <TextBox x:Name="ExitPasswordBox" KeyDown="Field_KeyDown"/>
+                <TextBlock Text="Понадобится, чтобы выйти в Windows без связи с сервером. Запишите его. Не используйте здесь пароль сотрудника." FontSize="14" Foreground="{StaticResource InkDim}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                <Button x:Name="CodeButton" Content="Получить код" Click="Code_Click" Style="{StaticResource MainButton}" Margin="0,24,0,8"/>
+                <Button Content="Выбрать файл agent.json" Click="File_Click" Style="{StaticResource SoftButton}"/>
+            </StackPanel>
+
+            <!-- 2. Код -->
+            <StackPanel x:Name="CodeStep" Visibility="Collapsed">
+                <TextBlock Text="Введите этот код в панели" FontSize="24" FontWeight="Bold"/>
+                <TextBlock x:Name="CodeText" FontFamily="{StaticResource NumFont}" FontSize="92" Margin="0,18,0,14"/>
+                <TextBlock Text="Зал → Компьютеры и консоли → «Подключить ПК». Там же выберите, какое это место." TextWrapping="Wrap"/>
+                <TextBlock x:Name="CodeState" Text="Ждём подтверждения…" Foreground="{StaticResource InkDim}" Margin="0,14,0,0" TextWrapping="Wrap"/>
+                <Button Content="Назад" Click="Back_Click" Style="{StaticResource SoftButton}" Margin="0,28,0,0"/>
+            </StackPanel>
+
+            <!-- 3. Включить киоск -->
+            <StackPanel x:Name="KioskStep" Visibility="Collapsed">
+                <TextBlock x:Name="KioskTitle" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"/>
+                <TextBlock x:Name="KioskText" Margin="0,14,0,0" TextWrapping="Wrap"/>
+                <TextBlock Text="Выйти в Windows: Ctrl+Shift+F12 и пароль администратора панели или аварийный пароль." Margin="0,14,0,0" TextWrapping="Wrap"/>
+                <Button x:Name="KioskButton" Content="Включить Vexel" Click="Kiosk_Click" Style="{StaticResource MainButton}" Margin="0,28,0,8"/>
+                <Button Content="Подключить к другому месту" Click="Back_Click" Style="{StaticResource SoftButton}"/>
+            </StackPanel>
+
+            <!-- 4. Готово -->
+            <StackPanel x:Name="DoneStep" Visibility="Collapsed">
+                <TextBlock Text="Vexel установлен" FontSize="24" FontWeight="Bold"/>
+                <TextBlock x:Name="DoneText" Margin="0,14,0,0" TextWrapping="Wrap"/>
+                <Button Content="Перезагрузить сейчас" Click="Reboot_Click" Style="{StaticResource MainButton}" Margin="0,28,0,8"/>
+                <Button Content="Позже" Click="Later_Click" Style="{StaticResource SoftButton}"/>
+            </StackPanel>
+        </Grid>
+        <Border x:Name="ErrorBar" Background="{StaticResource Bad}" Padding="36,14" Visibility="Collapsed">
+            <TextBlock x:Name="ErrorText" Foreground="{StaticResource Plate}" TextWrapping="Wrap"/>
+        </Border>
+    </StackPanel>
+</Window>

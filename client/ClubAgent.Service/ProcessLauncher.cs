@@ -86,12 +86,7 @@ public static class ProcessLauncher
         {
             if (!IsKioskUser(token)) return false;
 
-            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exePath)))
-                try
-                {
-                    if (p.SessionId == sessionId) { p.Kill(); p.WaitForExit(5000); }
-                }
-                catch { }
+            KillShell(exePath, (int)sessionId);
 
             CreateEnvironmentBlock(out env, token, false); // иначе у игр будет окружение SYSTEM
             var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), lpDesktop = @"winsta0\default" };
@@ -108,6 +103,17 @@ public static class ProcessLauncher
             if (env != IntPtr.Zero) DestroyEnvironmentBlock(env);
             CloseHandle(token);
         }
+    }
+
+    /// <summary>Закрыть лаунчер во всех сеансах (session = -1) или в одном.</summary>
+    public static void KillShell(string exePath, int session = -1)
+    {
+        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exePath)))
+            try
+            {
+                if (session < 0 || p.SessionId == session) { p.Kill(); p.WaitForExit(5000); }
+            }
+            catch { }
     }
 
     private static bool IsKioskUser(IntPtr token)

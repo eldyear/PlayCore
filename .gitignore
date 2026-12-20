@@ -49,5 +49,10 @@ tv/*.keystore
 tv/*/build/
 tv/*/*.idsig
 
+# === Пакеты обновлений (scripts/release.sh) и карта кода graphify ===
+/release/
+/client/installer/files.nsh
+/graphify-out/
+
 # === Тестовый сервер на устройстве (scripts/dev.sh) ===
 /dev-data/

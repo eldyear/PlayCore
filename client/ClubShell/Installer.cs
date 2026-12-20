@@ -23,12 +23,19 @@ public static class Installer
     private static extern bool WTSQuerySessionInformation(IntPtr server, int session, int infoClass, out IntPtr buffer, out int bytes);
     [DllImport("wtsapi32.dll")] private static extern void WTSFreeMemory(IntPtr p);
 
-    private static bool RequireAdmin()
+    private const string VexelKey = @"Software\Vexel"; // HKLM: для кого включён киоск
+
+    public static bool IsAdmin()
     {
         using var id = WindowsIdentity.GetCurrent();
-        if (new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator)) return true;
-        MessageBox.Show("Запустите эту команду от имени администратора.", "Vexel", MessageBoxButton.OK, MessageBoxImage.Warning);
-        return false;
+        return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    /// <summary>Учётная запись, для которой включится киоск: та, что сейчас за ПК.</summary>
+    public static string KioskUserName()
+    {
+        using var k = KioskUser(out var name);
+        return name.TrimStart('\\');
     }
 
     /// <summary>
@@ -56,118 +63,157 @@ public static class Installer
         finally { WTSFreeMemory(p); }
     }
 
-    public static void Install(string shellExe)
+    /// <summary>Запуск с -install: без окна мастера, agent.json уже лежит рядом. Возвращает код выхода.</summary>
+    public static int Install(string shellExe, bool quiet)
     {
-        if (!RequireAdmin()) return;
-
-        // без аварийного пароля из киоска не выйти, пока нет связи с сервером, — не ставим
-        var cfgPath = Path.Combine(Path.GetDirectoryName(shellExe) ?? AppContext.BaseDirectory, "agent.json");
-        if (!File.Exists(cfgPath))
+        string text;
+        var ok = false;
+        if (!IsAdmin()) text = "Запустите эту команду от имени администратора.";
+        else
         {
-            MessageBox.Show("Рядом с ClubShell.exe нет agent.json. Скачайте его в панели: Компьютеры → «Подключить».",
-                "Vexel — установка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            // без аварийного пароля из киоска не выйти, пока нет связи с сервером, — не ставим
+            var cfgPath = Path.Combine(Path.GetDirectoryName(shellExe) ?? AppContext.BaseDirectory, "agent.json");
+            var problem = File.Exists(cfgPath) ? Club.Core.Pairing.Problem(Club.Core.AgentConfig.Load(cfgPath))
+                : "Рядом с ClubShell.exe нет agent.json. Запустите VexelSetup.exe или скачайте файл в панели.";
+            if (problem != null) text = problem;
+            else
+            {
+                ok = Apply(shellExe, out text);
+                if (ok) text += "\n\nГотово. Перезагрузите ПК.";
+            }
         }
-        if (string.IsNullOrWhiteSpace(Club.Core.AgentConfig.Load(cfgPath).LocalAdminPassword))
+        Finish("установка", text, ok, quiet);
+        return ok ? 0 : 1;
+    }
+
+    private static void Finish(string what, string text, bool ok, bool quiet)
+    {
+        Log.Write(what + ": " + text.Replace("\n", " | "));
+        if (!quiet) MessageBox.Show(text, "Vexel — " + what, MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+    }
+
+    /// <summary>Включить киоск: служба-сторож, затем оболочка и запреты. Если служба не встала, рабочий стол не трогаем.</summary>
+    public static bool Apply(string shellExe, out string report)
+    {
+        var serviceExe = Path.Combine(Path.GetDirectoryName(shellExe) ?? AppContext.BaseDirectory, "ClubAgent.Service.exe");
+        if (!File.Exists(serviceExe))
         {
-            MessageBox.Show("В agent.json не задан аварийный пароль (local_admin_password).\n\n" +
-                "Без него из лаунчера не выйти, пока нет связи с сервером. Впишите пароль в файл " +
-                "(не начинающийся с CHANGE_ME) и запустите установку снова.",
-                "Vexel — установка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            report = "Рядом с ClubShell.exe нет ClubAgent.Service.exe. Без службы-сторожа лаунчер не поднимется после сбоя " +
+                     "и не будет обновляться. Установите Vexel заново.";
+            return false;
         }
-
-        using var user = KioskUser(out var userName);
-        var serviceExe = Path.Combine(AppContext.BaseDirectory, "ClubAgent.Service.exe");
-        var messages = new List<string>();
-
-        // 1) замена оболочки
-        try
-        {
-            using var winlogon = user.CreateSubKey(WinlogonKey);
-            winlogon.SetValue("Shell", $"\"{shellExe}\"");
-            messages.Add("[+] Оболочка заменена для пользователя " + userName);
-        }
-        catch (Exception ex) { messages.Add("[!] Ошибка замены оболочки: " + ex.Message); }
-
-        // 2) отключить Диспетчер задач и прочее
-        try
-        {
-            using var sys = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\System");
-            sys.SetValue("DisableTaskMgr", 1, RegistryValueKind.DWord);
-            sys.SetValue("DisableLockWorkstation", 1, RegistryValueKind.DWord);
-            sys.SetValue("DisableChangePassword", 1, RegistryValueKind.DWord);
-
-            using var explorer = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer");
-            explorer.SetValue("NoLogoff", 1, RegistryValueKind.DWord);
-
-            messages.Add("[+] Диспетчер задач отключён");
-        }
-        catch (Exception ex) { messages.Add("[!] Ошибка отключения диспетчера: " + ex.Message); }
-
-        // 3) служба-сторож (нужны права администратора)
         try
         {
             RunSc("stop " + ServiceName, throwOnError: false);   // переустановка поверх старой
             RunSc("delete " + ServiceName, throwOnError: false);
             // кавычки внутри binPath обязательны для путей с пробелами
-            RunSc($"create {ServiceName} binPath= \"\\\"{serviceExe}\\\"\" start= auto");
-            RunSc($"failure {ServiceName} reset= 60 actions= restart/5000", throwOnError: false);
-            messages.Add("[+] Служба-сторож установлена");
+            for (var i = 0; ; i++)
+                try { RunSc($"create {ServiceName} binPath= \"\\\"{serviceExe}\\\"\" start= auto DisplayName= \"Vexel\""); break; }
+                catch (InvalidOperationException) when (i < 10) { System.Threading.Thread.Sleep(500); } // прежняя служба ещё удаляется
+            // без этого служба не перезапустится ни после сбоя, ни после автообновления
+            RunSc($"failure {ServiceName} reset= 60 actions= restart/5000");
         }
         catch (Exception ex)
         {
-            messages.Add("[!] Служба не установлена (запустите -install от администратора): " + ex.Message);
+            report = "Служба-сторож не установлена: " + ex.Message;
+            return false;
         }
-
-        messages.Add("");
-        messages.Add("Готово. Перезайдите в систему или перезагрузите ПК.");
-        MessageBox.Show(string.Join("\n", messages), "Vexel — установка", MessageBoxButton.OK, MessageBoxImage.Information);
-    }
-
-    public static void Uninstall()
-    {
-        if (!RequireAdmin()) return;
-        using var user = KioskUser(out _);
-        var messages = new List<string>();
-
         try
         {
-            using var winlogon = user.CreateSubKey(WinlogonKey);
-            winlogon.DeleteValue("Shell", throwOnMissingValue: false); // снова общая оболочка Windows
-
-            using var sys = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\System");
-            sys.SetValue("DisableTaskMgr", 0, RegistryValueKind.DWord);
-            sys.SetValue("DisableLockWorkstation", 0, RegistryValueKind.DWord);
-            sys.SetValue("DisableChangePassword", 0, RegistryValueKind.DWord);
-
-            using var explorer = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer");
-            explorer.SetValue("NoLogoff", 0, RegistryValueKind.DWord);
-
-            messages.Add("[+] Оболочка и Диспетчер задач восстановлены");
-        }
-        catch (Exception ex) { messages.Add("[!] Ошибка отката: " + ex.Message); }
-
-        try
-        {
-            RunSc("stop " + ServiceName, throwOnError: false); // служба может быть уже остановлена
-            RunSc("delete " + ServiceName);
-            messages.Add("[+] Служба-сторож удалена");
+            using var user = KioskUser(out var userName);
+            using (var sys = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\System"))
+                foreach (var n in SystemPolicies) sys.SetValue(n, 1, RegistryValueKind.DWord);
+            using (var explorer = user.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"))
+                explorer.SetValue("NoLogoff", 1, RegistryValueKind.DWord);
+            using (var vexel = Registry.LocalMachine.CreateSubKey(VexelKey))
+                vexel.SetValue("KioskSid", Sid(user)); // чтобы снять киоск, даже если удаляют из-под другой учётной записи
+            using (var winlogon = user.CreateSubKey(WinlogonKey))
+                winlogon.SetValue("Shell", $"\"{shellExe}\""); // последним: всё остальное уже на месте
+            report = "Киоск включён для пользователя " + userName.TrimStart('\\') + ".";
+            return true;
         }
         catch (Exception ex)
         {
-            messages.Add("[!] Служба не удалена: " + ex.Message);
+            report = "Не удалось включить киоск: " + ex.Message;
+            return false;
         }
-
-        messages.Add("");
-        messages.Add("Готово.");
-        MessageBox.Show(string.Join("\n", messages), "Vexel — откат", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
-    private static void RunSc(string arguments, bool throwOnError = true)
+    private static readonly string[] SystemPolicies = { "DisableTaskMgr", "DisableLockWorkstation", "DisableChangePassword" };
+
+    private static string Sid(RegistryKey user)
     {
-        var scExe = Path.Combine(Environment.SystemDirectory, "sc.exe");
-        var psi = new ProcessStartInfo(scExe, arguments)
+        var tail = user.Name[(user.Name.IndexOf('\\') + 1)..]; // HKEY_USERS\S-1-5-…
+        if (tail.StartsWith("S-1-")) return tail;
+        using var id = WindowsIdentity.GetCurrent();
+        return id.User?.Value ?? "";
+    }
+
+    /// <summary>
+    /// Снять киоск у всех, у кого он включён. Иначе после удаления файлов такой пользователь вошёл бы в чёрный экран.
+    /// </summary>
+    public static int Uninstall(bool quiet)
+    {
+        var problems = new List<string>();
+        if (!IsAdmin()) problems.Add("Запустите удаление от имени администратора.");
+        else
+        {
+            foreach (var sid in Registry.Users.GetSubKeyNames())
+                try { using var u = Registry.Users.OpenSubKey(sid, writable: true); if (u != null) Release(u); }
+                catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+            using (var vexel = Registry.LocalMachine.OpenSubKey(VexelKey))
+                if (vexel?.GetValue("KioskSid") is string sid && sid != "" && !Loaded(sid))
+                    try { ReleaseOffline(sid); }
+                    catch (Exception ex) { problems.Add("Киоск не снят у игрового пользователя: войдите под ним и повторите удаление. (" + ex.Message + ")"); }
+            if (problems.Count == 0)
+                try
+                {
+                    RunSc("stop " + ServiceName, throwOnError: false); // служба может быть уже остановлена
+                    RunSc("delete " + ServiceName, throwOnError: false);
+                    Registry.LocalMachine.DeleteSubKeyTree(VexelKey, throwOnMissingSubKey: false);
+                }
+                catch (Exception ex) { problems.Add("Служба не удалена: " + ex.Message); }
+        }
+        var ok = problems.Count == 0;
+        Finish("удаление", ok ? "Киоск выключен, рабочий стол Windows возвращён. Перезагрузите ПК." : string.Join("\n", problems), ok, quiet);
+        return ok ? 0 : 1;
+    }
+
+    private static bool Loaded(string sid) { using var k = Registry.Users.OpenSubKey(sid); return k != null; }
+
+    private static void Release(RegistryKey user)
+    {
+        using var winlogon = user.OpenSubKey(WinlogonKey, writable: true);
+        if (winlogon?.GetValue("Shell") is not string shell || !shell.Contains("ClubShell", StringComparison.OrdinalIgnoreCase)) return;
+        winlogon.DeleteValue("Shell", throwOnMissingValue: false); // снова общая оболочка Windows
+        using (var sys = user.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\System", writable: true))
+            foreach (var n in SystemPolicies) sys?.DeleteValue(n, throwOnMissingValue: false);
+        using (var explorer = user.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", writable: true))
+            explorer?.DeleteValue("NoLogoff", throwOnMissingValue: false);
+    }
+
+    /// <summary>Игровой пользователь не в системе: подключаем его файл реестра сами.</summary>
+    private static void ReleaseOffline(string sid)
+    {
+        using var profile = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + sid);
+        if (profile?.GetValue("ProfileImagePath") is not string dir) return; // учётную запись удалили
+        var hive = Path.Combine(dir, "NTUSER.DAT");
+        if (!File.Exists(hive)) return;
+        const string tmp = "VexelUninstall";
+        Run("reg.exe", $"load HKU\\{tmp} \"{hive}\"");
+        try { using var u = Registry.Users.OpenSubKey(tmp, writable: true); Release(u); }
+        finally
+        {
+            GC.Collect(); GC.WaitForPendingFinalizers(); // иначе ветка «занята» и не выгрузится
+            Run("reg.exe", $"unload HKU\\{tmp}", throwOnError: false);
+        }
+    }
+
+    private static void RunSc(string arguments, bool throwOnError = true) => Run("sc.exe", arguments, throwOnError);
+
+    private static void Run(string exe, string arguments, bool throwOnError = true)
+    {
+        var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), arguments)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -178,6 +224,6 @@ public static class Installer
         var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
         p.WaitForExit();
         if (p.ExitCode != 0 && throwOnError)
-            throw new InvalidOperationException($"sc {arguments} → код {p.ExitCode}: {output.Trim()}");
+            throw new InvalidOperationException($"{exe} {arguments} → код {p.ExitCode}: {output.Trim()}");
     }
 }

@@ -10,11 +10,11 @@ import (
 // initLogFile направляет log-вывод одновременно в easylock.log рядом с exe
 // и в stdout/stderr (на Windows GUI-сборке консоли нет, поэтому дублируем в файл).
 func initLogFile() {
-	exe, err := os.Executable()
+	dir, err := exeDir()
 	if err != nil {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(filepath.Dir(exe), "easylock.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := os.OpenFile(filepath.Join(dir, "easylock.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		return
 	}

@@ -21,10 +21,28 @@ public class ServerClient
 
     private string Base => _cfg.ServerUrl.TrimEnd('/');
 
+    /// <summary>
+    /// Общий образ: спросить у сервера, какой это ПК. Узнали — номер и токен записаны в конфиг (только в памяти).
+    /// null — узнали; иначе MAC, который администратор должен подтвердить в панели.
+    /// </summary>
+    public async Task<string> IdentifyAsync(IReadOnlyList<string> macs, string host)
+    {
+        using var resp = await PostJsonRawAsync("/api/agent/identify", new { key = _cfg.ImageKey, macs, host });
+        await EnsureOkAsync(resp);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        var root = doc.RootElement;
+        if (root.TryGetProperty("pending", out _)) return root.GetProperty("mac").GetString() ?? "";
+        _cfg.PcToken = root.GetProperty("token").GetString() ?? "";
+        _cfg.PcId = root.GetProperty("pc_id").GetInt64();
+        return null;
+    }
+
     public async Task<AgentStatus> GetStatusAsync()
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{Base}/agent/status/{_cfg.PcId}");
         req.Headers.Add("X-PC-Token", _cfg.PcToken);
+        req.Headers.Add("X-Vexel-Version", AppVersion.Current);
+        if (_cfg.ByMac) req.Headers.Add("X-Vexel-Image", "1");
         using var resp = await _http.SendAsync(req);
         await EnsureOkAsync(resp);
         var json = await resp.Content.ReadAsStringAsync();

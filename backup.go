@@ -21,6 +21,32 @@ func tickMaintenance() {
 	}
 }
 
+// backupBeforeUpdate — копия перед обновлением сервера, хранятся последние пять.
+func backupBeforeUpdate(ver string) error {
+	if db.driver == "postgres" {
+		return nil // pg_dump — на владельце, панель об этом предупреждает
+	}
+	dir := filepath.Join(dataDir(), "backups")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "update-"+time.Now().Format("2006-01-02-150405")+"-"+ver+".db")
+	if _, err := db.Exec("VACUUM INTO ?", path); err != nil {
+		return err
+	}
+	pruneFiles(filepath.Join(dir, "update-*.db"), 5)
+	return nil
+}
+
+func pruneFiles(pattern string, keep int) {
+	files, _ := filepath.Glob(pattern)
+	sort.Strings(files)
+	for len(files) > keep {
+		os.Remove(files[0])
+		files = files[1:]
+	}
+}
+
 // backupDB сохраняет data/backups/vexel-ДАТА.db раз в сутки (только SQLite).
 func backupDB() error {
 	if db.driver == "postgres" {
@@ -42,11 +68,6 @@ func backupDB() error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "vexel-*.db"))
-	sort.Strings(files)
-	for len(files) > keepBackups {
-		os.Remove(files[0])
-		files = files[1:]
-	}
+	pruneFiles(filepath.Join(dir, "vexel-*.db"), keepBackups)
 	return nil
 }

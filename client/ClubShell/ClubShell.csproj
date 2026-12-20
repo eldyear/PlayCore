@@ -9,6 +9,7 @@
     <RootNamespace>Club.Shell</RootNamespace>
     <AssemblyName>ClubShell</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../installer/vexel.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Drawing.Common" Version="8.0.0" />

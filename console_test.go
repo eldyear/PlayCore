@@ -54,3 +54,32 @@ func TestConsolePairing(t *testing.T) {
 		}
 	}
 }
+
+func TestPCPairing(t *testing.T) {
+	e := newEnv(t)
+	pc := "/api/pcs/" + itoa(e.pc)
+	ps := int64(e.ok("POST", "/api/pcs", M{"name": "PS-1", "kind": "console"})["id"].(float64))
+	if r := e.ok("POST", "/api/agent/pair/start", M{"code": "111222", "device": "DESKTOP-1", "kind": "pc"}); r["kind"] != "pc" {
+		t.Fatal("мастер не узнает, что сервер умеет привязывать ПК", r)
+	}
+	e.fails(409, "POST", "/api/agent/pair/start", M{"code": "111222", "device": "DESKTOP-1"}) // тот же код у ТВ
+	if w := e.ok("GET", "/api/pair/waiting", nil)["waiting"].([]any); len(w) != 1 || w[0].(M)["kind"] != "pc" {
+		t.Fatal(w)
+	}
+	e.fails(400, "POST", "/api/pcs/"+itoa(ps)+"/pair", M{"code": "111222"}) // консоль не превращаем в ПК
+	e.ok("POST", pc+"/pair", M{"code": "111222"})                           // пароль задаётся на самом ПК
+	r := e.ok("GET", "/api/agent/pair/111222", nil)
+	if int64(r["pc_id"].(float64)) != e.pc || r["pc_name"] != "PC1" || r["token"] == "" {
+		t.Fatal(r)
+	}
+	if c, _ := e.do("GET", "/agent/status/"+itoa(e.pc), nil, true); c != 401 {
+		t.Fatal("прежний токен ещё действует", c)
+	}
+	e.token = r["token"].(string)
+	e.agentOK("GET", "/agent/status/"+itoa(e.pc), nil)
+	for _, p := range e.ok("GET", "/api/pcs", nil)["pcs"].([]any) {
+		if pm := p.(M); pm["name"] == "PC1" && pm["kind"] != "pc" {
+			t.Fatal(pm)
+		}
+	}
+}

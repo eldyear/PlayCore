@@ -71,7 +71,11 @@ func clientIP(r *http.Request) string {
 // limitBody не даёт завалить сервер огромным запросом (фон — до 10 МБ в base64).
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
+		limit := int64(16 << 20)
+		if r.Method == "POST" && r.URL.Path == "/api/updates" { // тело читается только после проверки прав владельца
+			limit = maxUpdateSize
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		next.ServeHTTP(w, r)

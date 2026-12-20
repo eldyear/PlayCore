@@ -15,7 +15,7 @@ import (
 func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 	rows, err := db.Query(`
 		SELECT p.id, p.name, p.zone, p.zone_id, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes,
-			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.disks, p.shell_ok, p.kind,
+			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.mac_bound, p.disks, p.shell_ok, p.kind,
 			COALESCE(s.id,0), COALESCE(s.ends_at,0), COALESCE(s.started_at,0), COALESCE(s.client_id,0), COALESCE(c.name,''),
 			COALESCE(s.status,''), COALESCE(s.paused_at,0), COALESCE(s.open,0), COALESCE(s.paused_total,0)
 		FROM pcs p
@@ -37,7 +37,7 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 		var isOnline, maintenance, shellOk, sessionOpen int
 		var disksJSON string
 		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.ZoneID, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes,
-			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &disksJSON, &shellOk, &p.Kind,
+			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &p.MACBound, &disksJSON, &shellOk, &p.Kind,
 			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt, &sessionOpen, &pausedTotal)
 		p.IsOnline = isOnline == 1
 		p.Maintenance = maintenance == 1
@@ -361,6 +361,8 @@ func agentStatusHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, "Неверный токен агента")
 		return
 	}
+
+	noteAgentVersion(r, id)
 
 	var p PC
 	var isOnline int
@@ -764,9 +766,9 @@ func checkPCAgentAuth(r *http.Request, pcID int64) bool {
 
 	// 1) Персональный токен ПК
 	if provided != "" {
-		var tokenHash string
-		err := db.QueryRow("SELECT token_hash FROM pcs WHERE id = ?", pcID).Scan(&tokenHash)
-		if err == nil && tokenHash != "" && hashToken(provided) == tokenHash {
+		var tokenHash, macTokenHash string // из agent.json и выданный по MAC (общий образ)
+		err := db.QueryRow("SELECT token_hash, mac_token_hash FROM pcs WHERE id = ?", pcID).Scan(&tokenHash, &macTokenHash)
+		if h := hashToken(provided); err == nil && (h == tokenHash || h == macTokenHash) {
 			return true
 		}
 		// 2) Глобальный токен (legacy)
@@ -796,7 +798,8 @@ func knownAgent(r *http.Request) bool {
 		return true
 	}
 	var n int
-	db.QueryRow("SELECT COUNT(*) FROM pcs WHERE token_hash = ?", hashToken(token)).Scan(&n)
+	h := hashToken(token)
+	db.QueryRow("SELECT COUNT(*) FROM pcs WHERE token_hash = ? OR mac_token_hash = ?", h, h).Scan(&n)
 	return n > 0
 }
 

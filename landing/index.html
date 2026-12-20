@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vexel — управление компьютерным клубом</title>
+<meta name="description" content="Карта зала, касса, брони и лояльность для компьютерного клуба. Компьютеры на Windows и консоли в одной панели, сервер стоит у вас.">
+<meta name="theme-color" content="#0d2d2c">
+<link rel="icon" href="img/mark.svg" type="image/svg+xml">
+<style>
+@font-face { font-family: Tektur; src: url(fonts/tektur.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: Commissioner; src: url(fonts/commissioner.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root {
+  --floor: #0d2d2c; --bar: #071f1e; --play: #40c9be; --warn: #ff7030; --light: #e9f1eb;
+  --hall: #d1dad2; --plate: #f4f7f2; --ink: #0a2c2b; --ink2: #40605c; --line: #a9bdb5;
+  --pad: clamp(20px, 5vw, 72px); --edge: max(var(--pad), calc((100vw - 1360px) / 2 + var(--pad)));
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; -webkit-text-size-adjust: 100%; }
+body { font: 400 18px/1.55 Commissioner, system-ui, sans-serif; color: var(--ink); background: var(--hall); }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+a:focus-visible { outline: 3px solid var(--warn); outline-offset: 3px; }
+h1, h2 { font-family: Tektur, sans-serif; font-weight: 600; text-wrap: balance; }
+h1 { font-size: clamp(40px, 7.2vw, 104px); line-height: 1; letter-spacing: -.01em; max-width: 8em; }
+h2 { font-size: clamp(30px, 4vw, 54px); line-height: 1.08; }
+h3 { font-size: 20px; line-height: 1.3; font-weight: 650; }
+p { text-wrap: pretty; }
+.wrap { max-width: 1360px; margin: 0 auto; padding: 0 var(--pad); }
+
+/* Первый экран: волна точек */
+.hero { position: relative; min-height: min(100svh, 980px); display: flex; flex-direction: column; color: var(--light); overflow: hidden;
+  background: radial-gradient(circle at center, #1d6f69 0 2px, transparent 2.6px) 0 0 / 14px 14px var(--bar); }
+.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero > :not(canvas) { position: relative; }
+nav { display: flex; align-items: center; gap: 32px; padding: 26px var(--edge); }
+nav img { width: 148px; }
+nav .links { display: flex; gap: 28px; margin-left: auto; font-size: 17px; }
+nav .links a { text-decoration: none; padding: 8px 0; }
+nav .links a:hover { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
+.lead { margin-top: auto; padding: 48px var(--edge) clamp(40px, 7vh, 88px); }
+.lead p { margin: 26px 0 34px; max-width: 34em; font-size: clamp(18px, 1.6vw, 22px); line-height: 1.5; }
+.btns { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn { display: inline-block; padding: 15px 24px; font-weight: 650; text-decoration: none; background: var(--play); color: var(--ink); }
+.btn:hover { background: #62dad0; }
+.btn.quiet { background: #1c4744; color: var(--light); }
+.btn.quiet:hover { background: #27605c; }
+
+section { padding: clamp(72px, 10vw, 136px) 0; }
+.head { max-width: 46rem; }
+.head p { margin-top: 18px; font-size: 20px; color: var(--ink2); }
+.shot { margin-top: clamp(32px, 4vw, 56px); border: 1px solid var(--line); }
+
+/* Подписи к карте повторяют состояния плашек на ней */
+.legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 32px; }
+.legend h3 { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.legend i { width: 30px; height: 30px; flex: none; background-color: var(--plate); --c: var(--play);
+  background-image: linear-gradient(var(--plate) 1px, transparent 1px), linear-gradient(90deg, var(--plate) 1px, transparent 1px), linear-gradient(135deg, var(--c) 0 62%, transparent 62%);
+  background-size: 5px 5px, 5px 5px, 100% 100%; }
+.legend i.end { --c: var(--warn); background-image: linear-gradient(var(--plate) 1px, transparent 1px), linear-gradient(90deg, var(--plate) 1px, transparent 1px), linear-gradient(var(--c), var(--c)); }
+.legend i.free { background-image: none; }
+.legend p { color: var(--ink2); }
+
+.dark { background: var(--floor); color: var(--light); }
+.dark .head p, .dark .places p { color: #a9c4bc; }
+.dark .shot { border-color: #2a5853; }
+.places { display: grid; grid-template-columns: 1.55fr 1fr; gap: clamp(32px, 5vw, 80px); align-items: start; margin-top: clamp(32px, 4vw, 56px); }
+.places .shot { margin: 0; }
+.places div > h3:not(:first-child) { margin-top: 30px; }
+.places h3 { margin-bottom: 6px; }
+
+.money { background: var(--plate); }
+.money .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(32px, 6vw, 96px); align-items: start; }
+.sum { border-top: 2px solid var(--ink); }
+.sum div { display: grid; grid-template-columns: 1fr auto; gap: 20px; padding: 15px 0; border-bottom: 1px solid var(--line); }
+.sum dd { margin: 0; font-weight: 650; text-align: right; }
+.sum .no dd { color: #a63a0a; }
+
+.caps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 44px clamp(32px, 6vw, 96px); margin-top: 48px; }
+.caps h3 { font-size: 24px; padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
+.caps ul { list-style: none; padding: 0; }
+.caps li { padding: 11px 0; border-bottom: 1px solid var(--line); }
+
+.faults { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); margin-top: 48px; border-top: 1px solid #2a5853; }
+.faults > * { padding: 22px 0; border-bottom: 1px solid #2a5853; }
+.faults dt { font-weight: 650; font-size: 20px; padding-right: 28px; }
+.faults dd { margin: 0; color: #c5d8d1; }
+
+.steps { counter-reset: s; list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 48px; }
+.steps li { counter-increment: s; background: var(--plate); padding: 28px; }
+.steps li::before { content: counter(s); display: block; font: 600 54px/1 Tektur, sans-serif; margin-bottom: 22px; }
+.steps p { margin-top: 8px; color: var(--ink2); }
+.contact { margin-top: 48px; }
+.contact .btn { background: var(--ink); color: var(--plate); }
+.contact .btn:hover { background: #16514e; }
+[hidden] { display: none !important; }
+footer { background: var(--bar); color: #a9c4bc; padding: 36px 0; font-size: 16px; }
+footer .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+footer img { width: 120px; }
+
+@media (max-width: 860px) {
+  body { font-size: 17px; }
+  nav .links a:not(:last-child) { display: none; }
+  .legend, .places, .money .wrap, .caps, .steps { grid-template-columns: 1fr; }
+  .faults { grid-template-columns: 1fr; }
+  .faults dt { border-bottom: 0; padding-bottom: 4px; }
+  .faults dd { padding-top: 0; }
+  /* на телефоне общий план нечитаем — показываем часть карты крупно */
+  .shot.map { aspect-ratio: 1 / 1; width: 100%; object-fit: cover; object-position: left top; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <canvas id="wave" aria-hidden="true"></canvas>
+  <nav>
+    <a href="#" aria-label="Vexel, в начало"><img src="img/wordmark.svg" width="148" height="21" alt="Vexel"></a>
+    <div class="links">
+      <a href="#hall">Карта зала</a>
+      <a href="#money">Касса</a>
+      <a href="#faults">Надёжность</a>
+      <a href="#start">Как подключить</a>
+    </div>
+  </nav>
+  <div class="lead">
+    <h1>Весь клуб на&nbsp;одном экране</h1>
+    <p>Vexel включает и блокирует компьютеры и консоли, считает время и деньги, держит брони и помнит постоянных гостей. Сервер стоит в вашем клубе, база данных тоже.</p>
+    <div class="btns"><a class="btn" href="#hall">Посмотреть панель</a><a class="btn quiet" href="#start">Как подключить</a></div>
+  </div>
+</header>
+
+<main>
+<section id="hall"><div class="wrap">
+  <div class="head"><h2>Сколько осталось, видно без цифр</h2>
+    <p>Место на карте закрашено настолько, сколько времени осталось. Администратор видит зал целиком и замечает, кто скоро закончит.</p></div>
+  <img class="shot map" src="img/panel.webp" width="2040" height="870" alt="Карта зала в панели Vexel: 12 компьютеров и 2 консоли, остаток времени показан заливкой, справа наличные в кассе и список тех, кто скоро закончит">
+  <div class="legend">
+    <div><h3><i></i>Играют</h3><p>Заливка убывает вместе с оплаченным временем. Чтобы пересадить гостя, перетащите его место на свободное: остаток пересчитается по новой цене.</p></div>
+    <div><h3><i class="end"></i>Время на исходе</h3><p>Место становится оранжевым. Продлить можно отсюда же, а владельцу клуба придёт уведомление в Telegram.</p></div>
+    <div><h3><i class="free"></i>Свободно</h3><p>Нажмите и посадите гостя: на час, по пакету или с оплатой в конце.</p></div>
+  </div>
+</div></section>
+
+<section class="dark"><div class="wrap">
+  <div class="head"><h2>Гость управляется сам</h2><p>Пока время не оплачено, компьютер закрыт. Дальше гость справляется без очереди к стойке.</p></div>
+  <div class="places">
+    <img class="shot" src="img/launcher.webp" width="1600" height="900" loading="lazy" alt="Экран блокировки лаунчера: номер места PC-01, надпись «Свободен» и вход в аккаунт">
+    <div>
+      <h3>Компьютеры на Windows</h3>
+      <p>Лаунчер работает вместо рабочего стола. Гость входит в аккаунт, запускает игры, покупает время и еду с баланса или бонусами, зовёт администратора.</p>
+      <h3>PlayStation и Xbox</h3>
+      <p>Приставка подключена к телевизору с Android TV. Приложение Vexel TV показывает её картинку и закрывает экран, когда время вышло.</p>
+      <h3>Бездисковые компьютеры</h3>
+      <p>Один образ на всех: сервер узнаёт каждое место по MAC-адресу. Сам образ по сети раздаёт ваша бездисковая система.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="money" id="money"><div class="wrap">
+  <div class="head"><h2>Касса сходится</h2>
+    <p>Выручка в Vexel — это деньги, которые вы получили. Пополнение баланса попадает в неё один раз, траты с баланса повторно не считаются.</p>
+    <p>При закрытии смены видно, сколько наличных должно быть в кассе и на сколько сумма расходится.</p></div>
+  <dl class="sum">
+    <div><dt>Наличные и карта за время и товары</dt><dd>в выручке</dd></div>
+    <div><dt>Пополнения балансов</dt><dd>в выручке</dd></div>
+    <div><dt>Возврат за неиграное время деньгами</dt><dd>вычитается</dd></div>
+    <div class="no"><dt>Оплата с баланса</dt><dd>отдельно</dd></div>
+    <div class="no"><dt>Оплата бонусами</dt><dd>отдельно</dd></div>
+  </dl>
+</div></section>
+
+<section><div class="wrap">
+  <div class="head"><h2>Что уже есть</h2></div>
+  <div class="caps">
+    <div><h3>Зал</h3><ul><li>Зоны со своей ценой часа и пакетов</li><li>Пауза, продление, пересадка, оплата в конце</li><li>Включение компьютеров по сети, сообщения на экран</li><li>Характеристики и диски каждого компьютера</li></ul></div>
+    <div><h3>Брони</h3><ul><li>На гостя или на клиента с предоплатой</li><li>Место держится заранее и чужого не пустит</li><li>Не пришёл — бронь снимается сама</li><li>Предоплата при неявке: оставить, вернуть или удержать часть</li></ul></div>
+    <div><h3>Постоянные гости</h3><ul><li>Уровни по сумме трат: скидка и кэшбэк</li><li>Счастливые часы и промокоды</li><li>Бонус за первое пополнение</li><li>Скидки не складываются, действует самая выгодная</li></ul></div>
+    <div><h3>Управление</h3><ul><li>Роли: владелец, администратор, кассир</li><li>Смены, товары и остатки на складе</li><li>Отчёты по дням, местам и сотрудникам, выгрузка в CSV</li><li>Журнал: кто и что сделал</li></ul></div>
+  </div>
+</div></section>
+
+<section class="dark" id="faults"><div class="wrap">
+  <div class="head"><h2>Если что-то сломалось</h2><p>Клуб работает и тогда, когда техника подводит.</p></div>
+  <dl class="faults">
+    <dt>Пропала связь с сервером</dt><dd>Оплаченный сеанс доигрывается до конца, потом компьютер блокируется.</dd>
+    <dt>Лаунчер завис или закрыт</dt><dd>Служба Windows замечает это и запускает его снова.</dd>
+    <dt>Обновление не запустилось</dt><dd>Компьютер и сервер сами возвращаются на прежнюю версию. Компьютеры обновляются, только когда за ними никто не играет.</dd>
+    <dt>Пострадала база</dt><dd>Копия создаётся раз в сутки и перед каждым обновлением сервера из панели. Хранятся последние 14 ежедневных.</dd>
+  </dl>
+</div></section>
+
+<section id="start"><div class="wrap">
+  <div class="head"><h2>Как подключить клуб</h2></div>
+  <ol class="steps">
+    <li><h3>Поставьте сервер</h3><p>Одна программа на компьютер в клубе: Windows или Linux с Docker. Панель открывается в браузере.</p></li>
+    <li><h3>Добавьте компьютеры</h3><p>Запустите установщик на игровом месте. Он покажет код из шести цифр: введите его в панели и выберите место.</p></li>
+    <li><h3>Подключите консоли</h3><p>Откройте Vexel TV на телевизоре и введите в панели код из шести цифр с экрана.</p></li>
+  </ol>
+  <div class="contact" hidden><a class="btn" href="#">Написать нам</a></div>
+</div></section>
+</main>
+
+<footer><div class="wrap"><img src="img/wordmark.svg" width="120" height="17" alt="Vexel" loading="lazy"><span>Управление компьютерным клубом</span></div></footer>
+
+<script>
+// Куда писать: 'https://t.me/…', 'https://wa.me/…' или 'mailto:…'. Пока пусто, кнопка «Написать нам» скрыта.
+const CONTACT = '';
+if (CONTACT) {
+  const box = document.querySelector('.contact');
+  box.querySelector('a').href = CONTACT;
+  box.hidden = false;
+}
+
+// Волна точек. Основа — шейдер «RGB Dot Wave»: та же деформация сетки, гребни и сдвиг каналов, цвета Vexel.
+(() => {
+  const canvas = document.getElementById('wave');
+  const gl = canvas.getContext('webgl', { antialias: false, powerPreference: 'low-power' });
+  if (!gl) { canvas.remove(); return; } // останется сетка точек из CSS
+  const vert = 'attribute vec2 a_pos; void main() { gl_Position = vec4(a_pos, 0., 1.); }';
+  const frag = `
+    precision highp float;
+    uniform vec2 u_res, u_mouse; uniform float u_time, u_density, u_pull;
+    vec2 warp(vec2 p, float t) {
+      p += vec2(.14 * sin(p.y * 3.1 + t * .7) + .06 * cos(p.x * 2.4 - t * .5),
+                .14 * cos(p.x * 2.9 - t * .6) + .06 * sin(p.y * 3.6 + t * .8));
+      return p;
+    }
+    float wave(vec2 p, float t) {
+      float a = sin(p.x * 3.4 + p.y * 2.6 - t * 1.15);
+      float b = cos(p.x * 2.1 - p.y * 3.8 + t * .85);
+      float c = sin(length(p - vec2(sin(t * .35), cos(t * .28)) * .4) * 4.2 - t * .9);
+      return smoothstep(.18, .95, (a * .48 + b * .32 + c * .2) * .5 + .5);
+    }
+    float dots(vec2 p, float l) {
+      float d = length(fract((p * .5 + .5) * u_density) - .5), r = mix(.13, .4, l);
+      return 1. - smoothstep(r - .08, r + .06, d);
+    }
+    void main() {
+      vec2 uv = gl_FragCoord.xy / u_res;
+      vec2 p = (uv - .5) * 2.;
+      vec2 k = u_res / max(min(u_res.x, u_res.y), u_res.x * .55);
+      p *= k;
+      // Магнит: сетка сжимается к курсору. Точки уменьшаются вместе с клеткой, поэтому зазоры остаются и точки не слипаются.
+      // При силе больше 2.2 сетка начала бы складываться сама на себя.
+      vec2 m = p - (u_mouse - .5) * 2. * k;
+      float near = exp(-dot(m, m) / .2) * u_pull;
+      vec2 g = p + m * near * .75;
+      float t = u_time;
+      vec2 s = vec2(.014, -.011) * (.7 + .5 * sin(t * .6 + p.y * 2.));
+      float la = max(wave(p + s * 2.5, t), near * .75), lb = max(wave(p, t), near * .85), lc = max(wave(p - s * 2.5, t), near * .75);
+      float da = dots(warp(g + s, t), la) * la, db = dots(warp(g, t), lb) * lb, dc = dots(warp(g - s, t), lc) * lc;
+      vec3 bg = vec3(.027, .122, .118), play = vec3(.25, .79, .745), warn = vec3(1., .44, .19), light = vec3(.91, .945, .92);
+      // каналы расходятся по краям гребня: бирюзовый, светлый и оранжевый отблеск
+      vec3 col = bg + play * (lb * .13 + db * .62) + play * dc * .3 + warn * da * (1. - db) * .85;
+      col = mix(col, light, db * smoothstep(.8, 1., lb) * .55);
+      // слева внизу текст: там волна почти гаснет
+      float quiet = u_res.x > u_res.y ? smoothstep(1.02, .22, uv.x * .82 + uv.y * .62) : smoothstep(.82, .55, uv.y);
+      col = mix(col, bg + play * db * .07, quiet * (.94 - near * .3));
+      col = mix(col, bg, smoothstep(.8, 1., uv.y) * .7);
+      gl_FragColor = vec4(col, 1.);
+    }`;
+  const prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(prog, s);
+  }
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { canvas.remove(); return; }
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const pos = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(pos);
+  gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+  const u = n => gl.getUniformLocation(prog, n), uRes = u('u_res'), uTime = u('u_time'), uDensity = u('u_density'), uMouse = u('u_mouse'), uPull = u('u_pull');
+
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  // курсор: mouse — где он сейчас, at — куда дотянулся магнит, pull — его сила
+  const hero = canvas.parentElement, mouse = [.5, .5], at = [.5, .5];
+  let on = false, pull = 0;
+  hero.addEventListener('pointermove', e => {
+    const b = canvas.getBoundingClientRect();
+    mouse[0] = (e.clientX - b.left) / b.width;
+    mouse[1] = 1 - (e.clientY - b.top) / b.height;
+    if (pull < .02) { at[0] = mouse[0]; at[1] = mouse[1]; } // появился заново — не тянемся через весь экран
+    on = true;
+  });
+  for (const n of ['pointerleave', 'pointercancel']) hero.addEventListener(n, () => { on = false; });
+
+  let time = 4, last = 0, raf = 0, visible = true;
+  function draw() {
+    const dpr = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+    gl.uniform2f(uRes, w, h);
+    gl.uniform1f(uTime, time);
+    gl.uniform2f(uMouse, at[0], at[1]);
+    gl.uniform1f(uPull, pull);
+    // точка одного размера на любом экране: около 13 px на клетку
+    gl.uniform1f(uDensity, Math.max(Math.min(canvas.clientWidth, canvas.clientHeight), canvas.clientWidth * .55) / 13);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, .1);
+    time += dt * .55;
+    const follow = 1 - Math.exp(-dt * 7); // плавно и одинаково при любой частоте кадров
+    at[0] += (mouse[0] - at[0]) * follow;
+    at[1] += (mouse[1] - at[1]) * follow;
+    pull += ((on ? 1 : 0) - pull) * (1 - Math.exp(-dt * 4));
+    last = now;
+    draw();
+    raf = requestAnimationFrame(frame);
+  }
+  // рисуем, только пока первый экран виден
+  function sync() {
+    cancelAnimationFrame(raf);
+    if (still.matches) return draw();
+    if (visible && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
+  }
+  new IntersectionObserver(e => { visible = e[0].isIntersecting; sync(); }).observe(canvas);
+  document.addEventListener('visibilitychange', sync);
+  still.addEventListener('change', sync);
+  addEventListener('resize', () => { if (still.matches) draw(); });
+  canvas.addEventListener('webglcontextlost', () => { cancelAnimationFrame(raf); canvas.remove(); });
+})();
+</script>
+</body>
+</html>

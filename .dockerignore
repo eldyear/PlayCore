@@ -8,3 +8,9 @@ easylock
 .gitignore
 .env
 .env.local
+release/
+dev-data/
+graphify-out/
+landing/
+tv/
+tools/

@@ -95,6 +95,7 @@ public partial class MainWindow : Window
     private AgentStatus _status = new();
     private readonly SessionClock _clock = new();
     private bool _online;
+    private string _identTitle, _identHint; // общий образ: почему ПК ещё не узнан (null — узнан или режим обычный)
     private bool _pwMode;
     private bool _lastNotified;
     private HwndSource _hwndSource;
@@ -161,7 +162,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            Log.Write("запуск агента...");
+            Log.Write("запуск агента " + AppVersion.Current + "...");
             Log.Write("отрисовка: уровень " + (System.Windows.Media.RenderCapability.Tier >> 16) + (TimeFill.Lite ? " — без видеокарты или анимации выключены, анимации заливки отключены" : ""));
             StartTimer(); // первым делом: таймер подаёт сторожу признак жизни
             _kiosk = IsShellReplaced();
@@ -170,7 +171,7 @@ public partial class MainWindow : Window
             _cfg = AgentConfig.Load(ConfigPath());
             Log.Write("конфиг: " + ConfigPath() +
                       " | сервер=" + (_cfg.ServerUrl ?? "") +
-                      " | пк=" + _cfg.PcId +
+                      " | пк=" + (_cfg.ByMac ? "по MAC" : _cfg.PcId.ToString()) +
                       " | локальный пароль=" + (string.IsNullOrEmpty(_cfg.LocalAdminPassword) ? "НЕ задан" : "задан"));
             _client = new ServerClient(_cfg);
             _steam = new SteamDetector(SteamDetector.DefaultSteamRoot());
@@ -187,6 +188,7 @@ public partial class MainWindow : Window
             var _nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             _nextHardwareAt = _nowSec + 20;
             Log.Write("агент запущен, ПК #" + _cfg.PcId + ", сервер " + _cfg.ServerUrl);
+            _started = true;
             await PollLoopAsync();
         }
         catch (Exception ex)
@@ -203,11 +205,14 @@ public partial class MainWindow : Window
         _timer.Start();
     }
 
+    private static readonly string HeartbeatFile = Heartbeat.DefaultPath();
+    private bool _started; // окно и настройки загрузились: после обновления сторож ждёт именно этого
+
     private static long NowMs => Environment.TickCount64;
 
     private void UpdateTimer()
     {
-        WriteHeartbeat();
+        Heartbeat.Write(HeartbeatFile, _started);
         try
         {
             RefreshScreen();
@@ -892,6 +897,13 @@ public partial class MainWindow : Window
     {
         while (!_cts.IsCancellationRequested)
         {
+            // общий образ: пока сервер не сказал, какой это ПК, остальное бессмысленно
+            if (_cfg.NeedsIdentity && !await IdentifyAsync())
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5));
+                continue;
+            }
+
             // Статус оболочки: шлём при изменении (открыт/закрыт рабочий стол = explorer)
             try
             {
@@ -910,6 +922,14 @@ public partial class MainWindow : Window
 
             AgentStatus status = null;
             try { status = await _client.GetStatusAsync(); }
+            catch (System.Net.Http.HttpRequestException ex) when (_cfg.ByMac && ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                // отвязали или перепривязали в панели — спросим заново
+                Log.Write("токен больше не действует, узнаём ПК по MAC заново");
+                _cfg.PcToken = "";
+                await Task.Delay(TimeSpan.FromSeconds(3)); // две машины с одним MAC не должны завалить сервер запросами
+                continue;
+            }
             catch { /* связь потеряна */ }
 
             _online = status != null;
@@ -924,24 +944,43 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void WriteHeartbeat()
+    private async Task<bool> IdentifyAsync()
     {
+        string title = null, hint = null;
+        var online = true;
         try
         {
-            File.WriteAllText(HeartbeatPath(), DateTime.Now.ToString("O"));
+            var macs = MacAddresses.Current();
+            var mac = await _client.IdentifyAsync(macs, Environment.MachineName);
+            if (mac != null)
+            {
+                title = "Новый компьютер";
+                hint = "Администратор: в панели откройте Зал → Компьютеры и привяжите этот компьютер. MAC: " + mac;
+            }
         }
-        catch { }
-    }
+        catch (System.Net.Http.HttpRequestException ex) when (ex.StatusCode != null)
+        {
+            title = "Компьютер не подключён";
+            hint = ex.Message;
+        }
+        catch { online = false; } // нет связи: экран «Нет связи с сервером»
 
-    /// <summary>
-    /// Общий путь heartbeat — одинаковый для агента (пользователь) и сторожа (SYSTEM).
-    /// %TEMP% у них разный, поэтому берём общий Public\Documents.
-    /// </summary>
-    private static string HeartbeatPath()
-    {
-        var dir = Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments);
-        if (string.IsNullOrEmpty(dir)) dir = Path.GetTempPath();
-        return Path.Combine(dir, "gcagent.heartbeat");
+        var known = online && title == null;
+        if (title != _identTitle || hint != _identHint || known)
+            Log.Write("привязка по MAC: " + (known ? "это ПК #" + _cfg.PcId : online ? title + ". " + hint : "нет связи с сервером"));
+        _identTitle = title;
+        _identHint = hint;
+        _online = online;
+        try
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                RefreshScreen();
+                if (_screen == Screen.Lock) ShowLockStatus();
+            });
+        }
+        catch (Exception ex) { Log.Write("привязка: " + ex); }
+        return known;
     }
 
     private enum Screen { None, Lock, NoConnection, Launcher, Password }
@@ -1066,7 +1105,8 @@ public partial class MainWindow : Window
 
     private void ShowLockStatus()
     {
-        if (_status.Paused) ShowLockText(_status.PcName, "Сеанс на паузе", "Время не идёт. Продолжить можно у администратора.", "Play");
+        if (_identTitle != null) ShowLockText("", _identTitle, _identHint, "Warn");
+        else if (_status.Paused) ShowLockText(_status.PcName, "Сеанс на паузе", "Время не идёт. Продолжить можно у администратора.", "Play");
         else if (_status.Booking is { } b)
         {
             var at = DateTimeOffset.FromUnixTimeSeconds(b.StartAt).ToLocalTime().ToString("HH:mm");

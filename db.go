@@ -355,6 +355,8 @@ func initDB() {
 	migrateLoyalty()
 	migrateBookings()
 	migrateConsoles()
+	migrateMacBind()
+	migrateUpdates()
 
 	log.Printf("🗄️  База данных: %s", driver)
 }
