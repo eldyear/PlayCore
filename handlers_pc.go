@@ -820,6 +820,7 @@ func tickPCOffline() {
 // --- Таймер: завершение истёкших сессий ---
 
 func tickSessions() {
+	fixClockJump()
 	now := nowUnix()
 	rows, err := db.Query(`
 		SELECT s.id, s.pc_id, COALESCE(p.name,'')

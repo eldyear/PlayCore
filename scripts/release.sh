@@ -4,7 +4,7 @@
 #   bash scripts/release.sh launcher   — только лаунчер
 #   bash scripts/release.sh setup      — VexelSetup.exe, установщик лаунчера (собирается и вместе с лаунчером)
 #   bash scripts/release.sh server     — только сервер
-#   bash scripts/release.sh windows    — сервер для Windows (easylock.exe)
+#   bash scripts/release.sh windows    — сервер для Windows: VexelServerSetup.exe и пакет обновления
 # Версия — в файле VERSION, перед выпуском её нужно увеличить: старую версию поверх новой ПК и сервер не поставят.
 # Нужен ключ ~/.vexel/update-key.pem (scripts/secrets.sh). Пакеты появятся в release/, в git они не попадают.
 set -euo pipefail
@@ -23,6 +23,10 @@ fi
 if [ "$what" = windows ]; then
   bash build-windows.sh
   pack server-windows-amd64 easylock.exe
+  docker build -q -t vexel-nsis client/installer >/dev/null
+  docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/server-installer":/w:ro -v "$PWD/client/installer":/assets:ro -v "$PWD/easylock.exe":/src/easylock.exe:ro \
+    -v "$PWD/release":/out -w /w vexel-nsis makensis -V2 -INPUTCHARSET UTF8 "-DVERSION=$V" server.nsi
+  echo "release/VexelServerSetup-$V.exe  ($(du -h "release/VexelServerSetup-$V.exe" | cut -f1))"
 fi
 setup() {
   # список файлов установки и удаления: удаляем только своё, папка могла быть не только под Vexel

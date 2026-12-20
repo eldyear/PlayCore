@@ -1,7 +1,7 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package main
 
 import "os/exec"
 
-func dieWithParent(*exec.Cmd) {}
+func startChild(cmd *exec.Cmd) error { return cmd.Start() }

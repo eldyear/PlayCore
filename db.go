@@ -111,6 +111,8 @@ func initDB() {
 		db.Exec("PRAGMA foreign_keys = ON")
 	}
 
+	backupOldVersion()
+
 	for _, q := range schema(driver) {
 		if _, err := db.Exec(q); err != nil {
 			log.Fatalf("Ошибка миграции [%s]: %v", driver, err)
@@ -357,6 +359,7 @@ func initDB() {
 	migrateConsoles()
 	migrateMacBind()
 	migrateUpdates()
+	setSetting(dbVersionKey, version)
 
 	log.Printf("🗄️  База данных: %s", driver)
 }

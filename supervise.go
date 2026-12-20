@@ -144,7 +144,7 @@ func extractServer(pkg string, off int64, h vxpkg.Header) (string, error) {
 }
 
 // supervise не возвращается, пока сервер должен работать; результат — код выхода программы.
-func supervise() int {
+func supervise(stop chan os.Signal) int {
 	runtime.LockOSThread() // на Linux рабочий процесс завершается вместе с этим потоком (Pdeathsig)
 	self, err := os.Executable()
 	if err != nil {
@@ -152,7 +152,6 @@ func supervise() int {
 		return 1
 	}
 	home, _ := exeDir()
-	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
 	for {
@@ -187,8 +186,7 @@ func runServer(b serverBuild, home string, stop <-chan os.Signal) (code int, hea
 	cmd.Dir, _ = os.Getwd()
 	cmd.Env = append(os.Environ(), envRun+"="+run, envHome+"="+home, envPackage+"="+b.pkg)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	dieWithParent(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := startChild(cmd); err != nil {
 		log.Printf("версия %s не запускается: %v", b.version, err)
 		return 1, false, false
 	}

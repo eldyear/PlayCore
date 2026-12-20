@@ -129,6 +129,10 @@ func runTray(controller *ServerController, url string) {
 		}
 	}()
 
+	if asService() {
+		select {} // у службы нет рабочего стола
+	}
+
 	trayCtrl = controller
 	trayURL = url
 

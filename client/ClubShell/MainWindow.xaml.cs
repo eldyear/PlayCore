@@ -59,6 +59,7 @@ public partial class MainWindow : Window
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtr")] private static extern IntPtr GetClassLongPtr(IntPtr hWnd, int nIndex);
@@ -79,6 +80,7 @@ public partial class MainWindow : Window
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int SW_RESTORE = 9;
     private const int SW_SHOW = 5;
+    private const int SW_FORCEMINIMIZE = 11;
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private static readonly IntPtr HWND_TOP = new IntPtr(0);
@@ -1052,13 +1054,19 @@ public partial class MainWindow : Window
         if (!play || _pwMode) HoldOnTop();
     }
 
+    private int _pushed; // сколько секунд подряд поверх блокировки оказывается чужое окно
+
     /// <summary>Пока ПК заблокирован, игра или другое окно не должны оказаться поверх.</summary>
     private void HoldOnTop()
     {
         if (_switcherVisible) HideAltTab();
         Topmost = true;
         var hwnd = new WindowInteropHelper(this).Handle;
-        if (GetForegroundWindow() == hwnd) return;
+        var front = GetForegroundWindow();
+        if (front == hwnd) { _pushed = 0; return; }
+        // полноэкранная игра может раз за разом забирать экран обратно — тогда сворачиваем её
+        GetWindowThreadProcessId(front, out uint pid);
+        if (front != IntPtr.Zero && pid != Environment.ProcessId && ++_pushed >= 2) ShowWindowAsync(front, SW_FORCEMINIMIZE);
         FocusWindow(hwnd);
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     }
@@ -1454,8 +1462,12 @@ public partial class MainWindow : Window
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
+    // Вызовы из перехватчика приходят с задержкой: ПК мог заблокироваться между нажатием и показом.
+    private bool CanSwitch => _screen == Screen.Launcher && !_maintenance && _clock.CanPlay(NowMs);
+
     private void OnAltTab(bool reverse)
     {
+        if (!CanSwitch) return;
         if (!_switcherVisible) ShowSwitcher();
         else CycleSwitcher(reverse);
     }
@@ -1496,7 +1508,7 @@ public partial class MainWindow : Window
         if (!_switcherVisible) return;
         var hwnd = (_windows != null && _selIndex >= 0 && _selIndex < _windows.Count) ? _windows[_selIndex].Hwnd : IntPtr.Zero;
         HideAltTab(); // сначала убираем лаунчер с topmost
-        if (hwnd != IntPtr.Zero)
+        if (hwnd != IntPtr.Zero && CanSwitch)
             FocusWindow(hwnd); // затем поднимаем выбранное окно наверх
     }
 

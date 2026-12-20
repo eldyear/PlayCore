@@ -38,6 +38,25 @@ func backupBeforeUpdate(ver string) error {
 	return nil
 }
 
+const dbVersionKey = "db_version" // какой версией сервера база открывалась последний раз
+
+// backupOldVersion копирует базу до миграций, если прошлый раз с ней работала другая версия, — как бы
+// сервер ни обновили: из панели, установщиком или заменой файла.
+func backupOldVersion() {
+	if !columnExists("settings", "key") {
+		return // новая база
+	}
+	prev := getSetting(dbVersionKey, "old")
+	if prev == version {
+		return
+	}
+	if err := backupBeforeUpdate(prev); err != nil {
+		log.Printf("ВНИМАНИЕ: копия базы перед обновлением не создана: %v", err)
+		return
+	}
+	log.Printf("база версии %s скопирована в backups перед переходом на %s", prev, version)
+}
+
 func pruneFiles(pattern string, keep int) {
 	files, _ := filepath.Glob(pattern)
 	sort.Strings(files)

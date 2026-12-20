@@ -29,9 +29,14 @@ var favicon []byte
 
 func main() {
 	initLogFile()
+	stop := make(chan os.Signal, 1)
+	if len(os.Args) > 1 && !supervised() {
+		windowsCommand(os.Args[1:], stop) // установщик и служба Windows
+	}
 	loadEnv()
 	if !supervised() && os.Getenv("VEXEL_SUPERVISE") != "0" {
-		os.Exit(supervise())
+		openPanelIfService() // двойной щелчок по программе, когда сервер уже работает службой
+		os.Exit(supervise(stop))
 	}
 	log.Printf("Vexel %s", version)
 	initDB()
@@ -54,8 +59,8 @@ func main() {
 	controller := &ServerController{}
 	if err := controller.Start("0.0.0.0:"+port, buildHandler(), cert, key); err != nil {
 		log.Printf("Ошибка запуска сервера: %v", err)
-		if runtime.GOOS != "windows" {
-			os.Exit(1) // Docker/systemd перезапустит; на Windows ошибку видно в трее
+		if runtime.GOOS != "windows" || asService() {
+			os.Exit(1) // Docker/systemd/служба перезапустит; на Windows ошибку видно в трее
 		}
 	}
 
