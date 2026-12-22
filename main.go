@@ -186,6 +186,7 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/sessions", authMiddleware(sessionStartHandler))
 	mux.HandleFunc("POST /api/sessions/bulk", authMiddleware(sessionBulkStartHandler))
 	mux.HandleFunc("POST /api/sessions/{id}/add-time", authMiddleware(sessionAddTimeHandler))
+	mux.HandleFunc("POST /api/sessions/{id}/penalty", authMiddleware(sessionPenaltyHandler))
 	mux.HandleFunc("POST /api/sessions/{id}/pause", authMiddleware(sessionPauseHandler))
 	mux.HandleFunc("POST /api/sessions/{id}/resume", authMiddleware(sessionResumeHandler))
 	mux.HandleFunc("POST /api/sessions/{id}/stop", authMiddleware(sessionStopHandler))

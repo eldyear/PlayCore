@@ -123,4 +123,5 @@ public class HardwareReport
     [JsonPropertyName("gpu")] public string Gpu { get; set; } = "";
     [JsonPropertyName("disks")] public List<DiskInfo> Disks { get; set; } = new();
     [JsonPropertyName("shell_ok")] public bool ShellOk { get; set; } = true;
+    [JsonPropertyName("mac")] public string Mac { get; set; } = ""; // для включения по сети
 }

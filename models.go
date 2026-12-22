@@ -188,6 +188,7 @@ type Session struct {
 	BalanceLimited   bool    `json:"balance_limited"`   // время ограничено балансом клиента
 	BaseSeconds      int64   `json:"base_seconds"`      // сыграно до последней пересадки
 	BaseAmount       float64 `json:"base_amount"`       // его стоимость
+	PenaltySeconds   int64   `json:"penalty_seconds"`   // отнято штрафами
 	RemainingSeconds int64   `json:"remaining_seconds"` // вычисляется
 }
 

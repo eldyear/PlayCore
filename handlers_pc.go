@@ -708,6 +708,7 @@ func agentHardwareHandler(w http.ResponseWriter, r *http.Request) {
 		GPU     string `json:"gpu"`
 		Disks   []Disk `json:"disks"`
 		ShellOk *bool  `json:"shell_ok"`
+		MAC     string `json:"mac"` // сетевая карта для Wake-on-LAN
 	}
 	if err := jsonDecode(r, &req); err != nil || req.PCID <= 0 {
 		writeErr(w, 400, "Некорректный запрос")
@@ -724,6 +725,10 @@ func agentHardwareHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		db.Exec("UPDATE pcs SET cpu = ?, ram = ?, gpu = ?, disks = ?, last_seen = ? WHERE id = ?",
 			req.CPU, req.RAM, req.GPU, string(disksJSON), nowUnix(), req.PCID)
+	}
+	// MAC для включения по сети заполняется сам, если администратор не вписал его вручную
+	if _, err := parseMAC(req.MAC); err == nil {
+		db.Exec("UPDATE pcs SET mac = ? WHERE id = ? AND mac = ''", strings.ToUpper(req.MAC), req.PCID)
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

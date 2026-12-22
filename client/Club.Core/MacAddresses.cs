@@ -16,7 +16,12 @@ public static class MacAddresses
         "hyper-v", "vmware", "virtualbox", "loopback", "bluetooth", "wi-fi direct", "npcap", "tunnel"
     };
 
-    public static List<string> Current()
+    public static List<string> Current() => Pick(All());
+
+    /// <summary>MAC проводной карты — для включения по сети (Wi-Fi так не включить). Пусто, если её нет.</summary>
+    public static string ForWake() => Pick(All().Where(n => n.Ethernet)).FirstOrDefault() ?? "";
+
+    private static List<Nic> All()
     {
         var list = new List<Nic>();
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
@@ -31,7 +36,7 @@ public static class MacAddresses
             }
             catch { } // адаптер исчез, пока читали
         }
-        return Pick(list);
+        return list;
     }
 
     /// <summary>Первой идёт карта, через которую ПК сейчас в сети: её MAC увидит администратор.</summary>

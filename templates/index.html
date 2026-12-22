@@ -70,7 +70,10 @@
             <div id="bulk-toolbar" class="hidden flex items-center gap-3 bg-vx-act text-vx-onact px-4 py-2 mb-4 text-sm">
               <span>Выбрано: <b id="bulk-count" class="num">0</b></span>
               <button onclick="openBulkModal()" class="btn sm">Запустить сеанс</button>
+              <button onclick="bulkStop()" class="btn sm">Завершить сеансы</button>
+              <button id="bulk-wake" onclick="bulkWake()" class="btn sm hidden">Включить по сети</button>
               <button onclick="clearBulkSelection()" class="underline">Сбросить</button>
+              <span class="text-xs opacity-80 ml-auto">Ctrl + клик по ПК — добавить или убрать</span>
             </div>
             <div id="club-map-grid" class="hall"></div>
           </div>
@@ -1019,7 +1022,8 @@
             ${pc.open ? '' : `<button onclick="openSessionModal('${pc.id}', true)" class="btn main col-span-2">Продлить</button>`}
             <button onclick="togglePcPause('${pc.id}')" class="btn">${pc.paused ? 'Продолжить' : 'Пауза'}</button>
             <button onclick="endPcSession('${pc.id}')" class="btn bad">Завершить</button>
-            <button onclick="openMoveModal('${pc.id}')" class="btn col-span-2" title="Или перетащите плашку на свободный ПК">Пересадить</button>
+            <button onclick="openMoveModal('${pc.id}')" class="btn" title="Или перетащите плашку на свободный ПК">Пересадить</button>
+            <button onclick="openPenaltyModal('${pc.id}')" class="btn" title="Отнять время, игрок увидит причину">Штраф</button>
           </div>` : `
           <div class="mb-4">${state_}${pc.lastSessionSeconds > 0 ? `<div class="text-sm text-vx-ink2">Последний сеанс: ${fmtShort(pc.lastSessionSeconds)}, ${money(pc.lastSessionAmount)} сом, до ${fmtClock(pc.lastSessionEndedAt)}</div>` : ''}</div>
           <div class="grid grid-cols-2 gap-2">
@@ -1079,7 +1083,10 @@
 
     function onPcCardClick(e, pcId) {
       if (e.ctrlKey || e.metaKey) {
-        // Ctrl+клик — переключаем выбор
+        // Ctrl+клик — переключаем выбор. ПК, открытый в карточке, — первый в выборе
+        const opened = state.selectedPcId;
+        if (opened && opened !== pcId && !state.selectedPcs.length) state.selectedPcs.push(opened);
+        if (opened) closePcDrawer();
         const idx = state.selectedPcs.indexOf(pcId);
         if (idx >= 0) state.selectedPcs.splice(idx, 1);
         else state.selectedPcs.push(pcId);
@@ -1098,6 +1105,8 @@
       const n = state.selectedPcs.length;
       if (bar) bar.classList.toggle('hidden', n === 0);
       if (count) count.textContent = n;
+      const wake = document.getElementById('bulk-wake');
+      if (wake) wake.classList.toggle('hidden', !isAdminPlus() || !state.selectedPcs.some(id => state.pcs.find(p => p.id === id)?.status === 'off'));
     }
 
     function clearBulkSelection() {
@@ -1174,6 +1183,48 @@
         return api('/api/sessions/bulk', { method: 'POST', body: JSON.stringify({ pc_ids: pcIds, tariff_id: parseInt(d.bulk_tariff, 10) || 0, client_id: 0, minutes: parseInt(d.bulk_minutes, 10) || 0, amount: 0, method: d.bulk_method, note: '' }) })
           .then(r => { if (r.failed.length) showToast('Не запущено: ' + r.failed.length + ' ПК — ' + r.failed[0].error, 'info'); clearBulkSelection(); });
       });
+    }
+
+    // Завершить сеансы на выбранных ПК. Возвраты и долги показываются списком в конце.
+    async function bulkStop() {
+      const busy = state.selectedPcs.map(id => state.pcs.find(p => p.id === id)).filter(p => p && p.sessionId);
+      if (!busy.length) { showToast('Среди выбранных нет ПК с сеансом', 'info'); return; }
+      if (!confirm('Завершить сеансы: ' + busy.map(p => p.hostName).join(', ') + '?')) return;
+      const lines = [], dues = [];
+      for (const pc of busy) {
+        try {
+          const r = await api('/api/sessions/' + pc.sessionId + '/stop', { method: 'POST' });
+          let line = `<b>${esc(pc.hostName)}</b>: ${fmtShort(r.final_seconds)}, ${money(r.final_amount)} сом`;
+          if (r.due > 0) { line += `, <b>к оплате ${money(r.due)} сом</b>`; dues.push([pc.sessionId, r.due, pc.hostName]); }
+          else if (r.refund > 0) line += r.refund_to === 'balance' ? `, на баланс ${money(r.refund)} сом` : `, <b>вернуть ${r.refund_to === 'cash' ? 'наличными' : 'на карту'} ${money(r.refund)} сом</b>`;
+          lines.push(line);
+        } catch (err) { lines.push(`<b>${esc(pc.hostName)}</b>: ${esc(err.message)}`); }
+      }
+      clearBulkSelection();
+      refreshData();
+      openInfoModal('Сеансы завершены', `<div class="text-sm space-y-1.5">${lines.map(l => `<div>${l}</div>`).join('')}</div>`
+        + (dues.length ? `<p class="text-sm text-vx-ink2 mt-3">Оплату примите в блоке «Ждут оплаты» справа от карты или в «Касса».</p>` : ''));
+    }
+
+    async function bulkWake() {
+      const off = state.selectedPcs.map(id => state.pcs.find(p => p.id === id)).filter(p => p && p.status === 'off');
+      const bad = [];
+      for (const pc of off) await api('/api/pcs/' + pc.apiId + '/wake', { method: 'POST' }).catch(err => bad.push(pc.hostName + ': ' + err.message));
+      showToast(bad.length ? 'Не отправлено — ' + bad.join('; ') : 'Пакет включения отправлен на ' + off.length + ' ПК', bad.length ? 'info' : 'success');
+    }
+
+    // Штраф: отнять время. У открытого тарифа — добавить к оплате стоимость минут.
+    function openPenaltyModal(pcId) {
+      const pc = state.pcs.find(p => p.id === pcId);
+      if (!pc || !pc.sessionId) return;
+      const hint = pc.open ? 'Открытый тариф: к оплате добавится стоимость этих минут. Если клиент играет с баланса, его время уменьшится.' : 'Время уменьшится, деньги за него не возвращаются.';
+      openSectionModal('Штраф · ' + pc.hostName,
+        fi('minutes', 'Отнять минут', 10, { type: 'number', int: true })
+        + fi('reason', 'Причина (игрок увидит её на экране)', '', { placeholder: 'Например: шум, мат в голосовом чате' })
+        + `<div class="text-xs text-vx-ink2">${hint}</div>`,
+        d => api('/api/sessions/' + pc.sessionId + '/penalty', { method: 'POST', body: JSON.stringify({ minutes: d.minutes, reason: d.reason }) })
+          .then(r => setTimeout(() => showToast('Штраф: −' + Math.round(r.seconds / 60) + ' мин' + (r.amount > 0 ? ', к оплате +' + money(r.amount) + ' сом' : ''), 'success'), 50)),
+        'Оштрафовать');
     }
 
     // Действия над ПК из правой панели
@@ -2123,8 +2174,9 @@
     function setReport(key, value) { reportF[key] = value; renderSection('reports'); }
     function reportDays(n) { reportF.from = isoDay(dayStart(1 - n)); reportF.to = isoDay(dayStart()); renderSection('reports'); }
     async function renderReports(el) {
-      const [tr, us] = await Promise.all([api('/api/reports/transactions?' + reportQuery()), api('/api/users').catch(() => ({ users: [] }))]);
-      
+      const [tr, us, hs] = await Promise.all([api('/api/reports/transactions?' + reportQuery()), api('/api/users').catch(() => ({ users: [] })),
+        api('/api/sessions/history?limit=1000&' + reportQuery()).catch(() => ({ sessions: [] }))]);
+
       const opts = (list, cur, all) => `<option value="">${all}</option>` + list.map(x => `<option value="${x.id}" ${String(x.id) === cur ? 'selected' : ''}>${esc(x.n)}</option>`).join('');
       const filters = `<div class="flex flex-wrap items-center gap-2 mb-4">
         ${btnGhost('Сегодня', 'reportDays(1)')}${btnGhost('7 дней', 'reportDays(7)')}${btnGhost('30 дней', 'reportDays(30)')}
@@ -2132,7 +2184,7 @@
         <input type="date" value="${reportF.to}" onchange="setReport('to', this.value)" class="field" style="width:auto">
         <select onchange="setReport('pc_id', this.value)" class="field" style="width:auto">${opts(cache.pcs.map(p => ({ id: p.id, n: p.name })), reportF.pc_id, 'Все ПК')}</select>
         <select onchange="setReport('user_id', this.value)" class="field" style="width:auto">${opts(us.users.map(u => ({ id: u.id, n: u.username })), reportF.user_id, 'Все сотрудники')}</select>
-        <a href="/api/reports/export.csv?${reportQuery()}" class="px-2.5 py-1.5 rounded-lg bg-vx-well text-vx-link text-xs font-medium">Скачать CSV</a>
+        ${isAdminPlus() ? btnGhost('Скачать CSV', 'openCSVModal()') : ''}
       </div>`;
       const list = tr.transactions || [];
       const sales = tr.sales || [];
@@ -2152,8 +2204,54 @@
         </tr>`).join('');
       el.innerHTML = `<h2 class="text-[28px] leading-tight font-semibold mb-5">Деньги</h2>${filters}
         ${figs([['Выручка', money(tr.total_sales), 'сом', true], ['Наличные', money(tr.total_cash)], ['Карта', money(tr.total_card)], ['Время', money(tr.time_total)], ['Пополнения балансов', money(tr.deposit_total)], ['Товары', money(tr.goods_total)], ['Потрачено с балансов', money(tr.total_balance)], ['Оплачено бонусами', money(tr.total_bonus)]])}
-        <div class="text-sm font-semibold text-vx-ink mb-2">Операции</div>` + tbl(['Время', 'Операция', 'ПК', 'Сумма'], txRows || emptyRow(4)) + `
+        ${sessionsReport(hs.sessions || [])}
+        <div class="text-sm font-semibold text-vx-ink mt-6 mb-2">Операции</div>` + tbl(['Время', 'Операция', 'ПК', 'Сумма'], txRows || emptyRow(4)) + `
         <div class="text-sm font-semibold text-vx-ink mt-6 mb-2">Продажи товаров</div>` + tbl(['Время', 'Товар', 'Кол-во', 'Сумма'], saleRows || emptyRow(4));
+    }
+
+    // Завершённые сеансы за период: когда начали, когда закрыли, сколько играли
+    function sessionsReport(list) {
+      const when = t => new Date(t * 1000).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const hm = sec => Math.floor(sec / 3600) + ':' + String(Math.floor(sec % 3600 / 60)).padStart(2, '0');
+      const total = list.reduce((a, x) => a + (x.final_seconds || 0), 0);
+      const rows = list.map(x => `
+        <tr class="border-t border-vx-line/50 hover:bg-vx-ink/5">
+          <td class="px-4 py-3 text-vx-ink2 whitespace-nowrap">${when(x.started_at)}</td>
+          <td class="px-4 py-3 text-vx-ink2 whitespace-nowrap">${when(x.ended_at)}</td>
+          <td class="px-4 py-3 font-medium text-vx-ink num">${hm(x.final_seconds)}</td>
+          <td class="px-4 py-3 text-vx-ink2">${esc(x.pc_name || '')}</td>
+          <td class="px-4 py-3 text-vx-ink">${esc(x.client_name || 'Гость')}${x.penalty_seconds > 0 ? ` <span class="chip bad">штраф ${Math.round(x.penalty_seconds / 60)} мин</span>` : ''}</td>
+          <td class="px-4 py-3 text-vx-ink">${money(x.final_amount)} сом${x.due_amount > 0 ? ` <span class="text-vx-bad">не оплачено ${money(x.due_amount)}</span>` : ''}</td>
+        </tr>`).join('');
+      return `<div class="flex items-baseline justify-between mb-2"><div class="text-sm font-semibold text-vx-ink">Завершённые сеансы</div>`
+        + `<div class="text-sm text-vx-ink2">всего ${list.length} · сыграно <b class="text-vx-ink num">${hm(total)}</b> (ч:мм)</div></div>`
+        + tbl(['Начало', 'Закрыт', 'Сыграно', 'ПК', 'Клиент', 'Стоимость'], rows || emptyRow(6));
+    }
+
+    // Выгрузка в CSV: что выгрузить и какие колонки. Выбор запоминается в браузере.
+    const CSV_COLS = {
+      tx: [['time', 'Время'], ['kind', 'Операция'], ['pc', 'ПК'], ['client', 'Клиент'], ['user', 'Сотрудник'], ['shift', 'Смена'], ['method', 'Способ'], ['amount', 'Сумма'], ['minutes', 'Минут'], ['note', 'Примечание']],
+      sessions: [['started', 'Начало'], ['ended', 'Закрыт'], ['played', 'Сыграно'], ['pc', 'ПК'], ['client', 'Клиент'], ['tariff', 'Тариф'], ['user', 'Сотрудник'], ['paid_minutes', 'Куплено минут'], ['amount', 'Стоимость'], ['due', 'Не оплачено'], ['paused', 'Пауза'], ['penalty', 'Штраф'], ['note', 'Примечание']]
+    };
+    function csvSaved() { try { return JSON.parse(localStorage.getItem('vexel.csv') || '{}'); } catch { return {}; } }
+    function openCSVModal(what) {
+      const saved = csvSaved();
+      what = what || saved.what || 'tx';
+      const on = saved[what] || CSV_COLS[what].map(c => c[0]);
+      const tab = (k, l) => `<button type="button" onclick="openCSVModal('${k}')" class="btn sm ${what === k ? 'main' : ''}">${l}</button>`;
+      openSectionModal('Скачать CSV',
+        `<div class="flex gap-2">${tab('tx', 'Операции и продажи')}${tab('sessions', 'Сеансы')}</div>`
+        + `<input type="hidden" data-field="what" value="${what}">`
+        + `<div class="lbl">Колонки</div><div class="grid grid-cols-2 gap-2">${CSV_COLS[what].map(([k, l]) => fc('col_' + k, l, on.includes(k))).join('')}</div>`
+        + `<div class="text-xs text-vx-ink2">Период, ПК и сотрудник — как в фильтрах отчёта.</div>`,
+        d => {
+          const cols = CSV_COLS[d.what].map(c => c[0]).filter(k => d['col_' + k]);
+          if (!cols.length) throw new Error('Отметьте хотя бы одну колонку');
+          localStorage.setItem('vexel.csv', JSON.stringify({ ...csvSaved(), what: d.what, [d.what]: cols }));
+          const a = document.createElement('a');
+          a.href = '/api/reports/export.csv?' + reportQuery() + '&what=' + d.what + '&cols=' + cols.join(',');
+          document.body.appendChild(a); a.click(); a.remove();
+        }, 'Скачать');
     }
 
     // --- Сотрудники ---
@@ -2926,7 +3024,7 @@
       const m = {
         session_move: 'Пересадка', booking_arrive: 'Клиент пришёл по брони', booking_cancel: 'Отмена брони',
         promo_save: 'Изменение акции', promo_delete: 'Удаление акции', client_promo: 'Промокод', client_buy_time: 'Покупка времени в лаунчере',
-        session_start: 'Запуск сеанса', session_stop: 'Завершение сеанса', session_extend: 'Продление сеанса', session_pause: 'Пауза', session_resume: 'Сеанс продолжен', session_pay: 'Оплата сеанса',
+        session_start: 'Запуск сеанса', session_stop: 'Завершение сеанса', session_extend: 'Продление сеанса', session_penalty: 'Штраф', session_pause: 'Пауза', session_resume: 'Сеанс продолжен', session_pay: 'Оплата сеанса',
         client_login: 'Вход клиента', client_logout: 'Выход клиента', client_register: 'Регистрация клиента', client_bonus: 'Бонусы на баланс', product_buy: 'Покупка с баланса', call_resolve: 'Вызов обработан',
         tariff_create: 'Создание тарифа', tariff_update: 'Изменение тарифа', tariff_delete: 'Удаление тарифа',
         product_create: 'Создание товара', product_update: 'Изменение товара', product_delete: 'Удаление товара',

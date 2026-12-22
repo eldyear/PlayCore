@@ -72,6 +72,7 @@
                     <DockPanel Margin="0,8,0,0" LastChildFill="False">
                         <Button x:Name="LangBtn" Content="RU" ToolTip="Раскладка клавиатуры" Click="LangBtn_Click" Style="{StaticResource PlainButton}" Height="34" FontSize="14" Padding="10,0" MinWidth="84"/>
                         <Button x:Name="NvidiaBtn" Content="NVIDIA" Click="NvidiaBtn_Click" Style="{StaticResource PlainButton}" Height="34" FontSize="14" Padding="14,0" Margin="8,0,0,0"/>
+                        <Button x:Name="MouseBtn" Content="Мышь" ToolTip="Скорость указателя, кнопки, колесо" Click="MouseBtn_Click" Style="{StaticResource PlainButton}" Height="34" FontSize="14" Padding="14,0" Margin="8,0,0,0"/>
                     </DockPanel>
                 </StackPanel>
 
@@ -225,17 +226,6 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-        </Border>
-
-        <!-- ===== Сообщение от администратора ===== -->
-        <Border x:Name="MessageOverlay" local:Motion.Pop="1" Visibility="Collapsed" Background="{StaticResource Shade}">
-            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource Plate}" Padding="36,30" Width="560" local:Motion.Pop="0.87">
-                <StackPanel>
-                    <TextBlock Text="Администратор пишет" FontSize="16" Foreground="{StaticResource InkDim}"/>
-                    <TextBlock x:Name="MessageText" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Ink}" TextWrapping="Wrap" Margin="0,8,0,26"/>
-                    <Button Content="Понятно" Click="MessageOk_Click" Style="{StaticResource MainButton}" HorizontalAlignment="Left" MinWidth="160"/>
-                </StackPanel>
-            </Border>
         </Border>
 
     </Grid>

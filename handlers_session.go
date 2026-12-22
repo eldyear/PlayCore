@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 // sessionStartHandler — запуск сеанса на одном ПК.
@@ -172,6 +173,54 @@ func sessionAddTimeHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]interface{}{"session": s, "amount": amount, "seconds": seconds})
 }
 
+// sessionPenaltyHandler — штраф: отнять время. Игрок видит сообщение с причиной.
+func sessionPenaltyHandler(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(r)
+	if !ok {
+		writeErr(w, 400, "Некорректный id")
+		return
+	}
+	var req struct {
+		Minutes int64  `json:"minutes"`
+		Reason  string `json:"reason"`
+	}
+	if err := jsonDecode(r, &req); err != nil {
+		writeErr(w, 400, "Некорректный запрос")
+		return
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	var seconds int64
+	var amount float64
+	var s Session
+	err := withTx(func(q Q) (err error) {
+		if seconds, amount, err = penaltySession(q, id, req.Minutes); err != nil {
+			return err
+		}
+		if s, err = loadSession(q, id); err != nil {
+			return err
+		}
+		msg := "Штраф: −" + itoa(seconds/60) + " мин"
+		if req.Reason != "" {
+			msg += ". " + req.Reason
+		}
+		_, err = q.Insert("INSERT INTO pc_messages (pc_id, message, created_at) VALUES (?,?,?)", s.PCID, msg, nowUnix())
+		return err
+	})
+	if err != nil {
+		writeAPIErr(w, err)
+		return
+	}
+	text := "«" + s.PCName + "» −" + itoa(seconds/60) + " мин"
+	if amount > 0 {
+		text += " · +" + moneyStr(amount) + " к оплате"
+	}
+	if req.Reason != "" {
+		text += " · " + req.Reason
+	}
+	logAction(r, "session_penalty", text)
+	writeJSON(w, 200, map[string]interface{}{"session": s, "seconds": seconds, "amount": amount})
+}
+
 func sessionPauseHandler(w http.ResponseWriter, r *http.Request) {
 	sessionToggle(w, r, "session_pause", "поставлен на паузу", func(q Q, s Session) error {
 		if s.Status != SessionActive {
@@ -299,6 +348,12 @@ func sessionsHistoryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if to := parseIntParam(r, "to"); to > 0 {
 		where, args = where+" AND s.ended_at < ?", append(args, to)
+	}
+	if pc := parseIntParam(r, "pc_id"); pc > 0 {
+		where, args = where+" AND s.pc_id = ?", append(args, pc)
+	}
+	if u := parseIntParam(r, "user_id"); u > 0 {
+		where, args = where+" AND s.user_id = ?", append(args, u)
 	}
 	writeSessions(w, where+" ORDER BY s.id DESC LIMIT "+strconv.FormatInt(limit, 10), args...)
 }

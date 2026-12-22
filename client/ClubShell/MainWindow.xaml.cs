@@ -189,6 +189,7 @@ public partial class MainWindow : Window
             // чтобы не грузить ПК сразу после входа в систему.
             var _nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             _nextHardwareAt = _nowSec + 20;
+            MouseSettings.Remember(force: false);
             Log.Write("агент запущен, ПК #" + _cfg.PcId + ", сервер " + _cfg.ServerUrl);
             _started = true;
             await PollLoopAsync();
@@ -998,6 +999,7 @@ public partial class MainWindow : Window
         _gamesSince = playing ? DateTime.Now : null;
         Log.Write(playing ? "сел другой игрок — закрываем прошлые игры" : "время закончилось — закрываем игры");
         _ = Task.Run(() => CloseApps(since));
+        MouseSettings.Restore();
     }
 
     private enum Screen { None, Lock, NoConnection, Launcher, Password }
@@ -1085,6 +1087,7 @@ public partial class MainWindow : Window
         if (front != IntPtr.Zero && pid != Environment.ProcessId && ++_pushed >= 2) ShowWindowAsync(front, SW_FORCEMINIMIZE);
         FocusWindow(hwnd);
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        Toast.Raise(); // сообщение администратора видно и на экране блокировки
     }
 
     private void RenderNoConnection()
@@ -1284,6 +1287,7 @@ public partial class MainWindow : Window
         if (_kiosk)
             foreach (var p in Process.GetProcessesByName("explorer"))
                 try { p.Kill(); } catch { }
+        MouseSettings.Remember(force: true); // администратор мог настроить мышь в Windows — это новый образец
         Show();
         Activate();
         RefreshScreen();
@@ -1358,6 +1362,11 @@ public partial class MainWindow : Window
             LoadingOverlay.Visibility = Visibility.Collapsed;
             _launching = false;
         }
+    }
+
+    private void MouseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!MouseSettings.OpenDialog()) ShowToast("Настройки мыши не открылись");
     }
 
     private void NvidiaBtn_Click(object sender, RoutedEventArgs e)
@@ -1620,19 +1629,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowMessage(string text)
+    // Сообщение администратора — уведомление поверх игры. Мышь и клавиатура остаются у игры,
+    // поэтому закрывать его не нужно: оно исчезает само (раньше окно с кнопкой «Понятно» вставало поверх игры,
+    // а нажать кнопку было нельзя — мышь держала игра).
+    private static void ShowMessage(string text)
     {
-        if (_maintenance) { ShowToast(text); return; } // окно скрыто
-        MessageText.Text = text;
-        MessageOverlay.Visibility = Visibility.Visible;
-        Topmost = true; // поверх игры
+        Toast.Message(text);
         try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
-    }
-
-    private void MessageOk_Click(object sender, RoutedEventArgs e)
-    {
-        MessageOverlay.Visibility = Visibility.Collapsed;
-        if (_screen == Screen.Launcher) Topmost = false;
     }
 
     private static void RunShutdown(string flag)

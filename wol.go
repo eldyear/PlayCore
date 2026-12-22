@@ -22,13 +22,40 @@ func parseMAC(s string) ([6]byte, error) {
 	return mac, nil
 }
 
-// sendWOL отправляет «волшебный пакет» Wake-on-LAN на широковещательный адрес.
+// sendWOL отправляет «волшебный пакет» Wake-on-LAN. Общий широковещательный адрес 255.255.255.255
+// Windows отправляет только через одну сетевую карту, и если у сервера их несколько (VirtualBox, VPN, Wi-Fi),
+// пакет может уйти не в ту сеть. Поэтому пакет идёт ещё и на широковещательный адрес каждой сети сервера.
 func sendWOL(macStr string) error {
 	mac, err := parseMAC(macStr)
 	if err != nil {
 		return err
 	}
-	// 6 × 0xFF + 16 × MAC
+	packet := wolPacket(mac)
+	var sent int
+	var lastErr error
+	for _, ip := range wolTargets() {
+		for _, port := range []int{9, 7} {
+			conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: ip, Port: port})
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			if _, err := conn.Write(packet); err == nil {
+				sent++
+			} else {
+				lastErr = err
+			}
+			conn.Close()
+		}
+	}
+	if sent == 0 && lastErr != nil {
+		return lastErr
+	}
+	return nil
+}
+
+// wolPacket: 6 × 0xFF и 16 раз MAC.
+func wolPacket(mac [6]byte) []byte {
 	packet := make([]byte, 102)
 	for i := 0; i < 6; i++ {
 		packet[i] = 0xFF
@@ -36,16 +63,39 @@ func sendWOL(macStr string) error {
 	for i := 0; i < 16; i++ {
 		copy(packet[6+i*6:], mac[:])
 	}
+	return packet
+}
 
-	// шлём на broadcast порт 9 (и 7 для совместимости)
-	for _, port := range []int{9, 7} {
-		addr := &net.UDPAddr{IP: net.IPv4bcast, Port: port}
-		conn, err := net.DialUDP("udp4", nil, addr)
-		if err != nil {
-			return err
+// wolTargets — 255.255.255.255 и широковещательные адреса локальных сетей IPv4.
+func wolTargets() []net.IP {
+	out := []net.IP{net.IPv4bcast}
+	ifaces, _ := net.Interfaces()
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || ifc.Flags&net.FlagBroadcast == 0 {
+			continue
 		}
-		_, _ = conn.Write(packet)
-		conn.Close()
+		addrs, _ := ifc.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				if b := directedBroadcast(n); b != nil {
+					out = append(out, b)
+				}
+			}
+		}
 	}
-	return nil
+	return out
+}
+
+// directedBroadcast: 192.168.1.20/24 → 192.168.1.255. Только частные сети, чтобы не слать пакеты наружу.
+func directedBroadcast(n *net.IPNet) net.IP {
+	ip := n.IP.To4()
+	if ip == nil || !ip.IsPrivate() || len(n.Mask) < 4 {
+		return nil
+	}
+	mask := n.Mask[len(n.Mask)-4:]
+	b := make(net.IP, 4)
+	for i := range b {
+		b[i] = ip[i] | ^mask[i]
+	}
+	return b
 }

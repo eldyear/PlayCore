@@ -13,6 +13,7 @@ public static class HardwareReporter
     public static HardwareReport Collect()
     {
         var info = new HardwareReport();
+        try { info.Mac = MacAddresses.ForWake(); } catch { }
 
         // CPU — из реестра
         try

@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/csv"
+	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -118,9 +121,155 @@ func reportTransactionsHandler(w http.ResponseWriter, r *http.Request) {
 	}{t, txs, sales})
 }
 
-// reportCSVHandler — выгрузка операций и продаж за период для Excel.
+// csvCol — колонка выгрузки: ключ (из запроса), заголовок, значение.
+type csvCol[T any] struct {
+	key, title string
+	val        func(T) string
+}
+
+var txKindNames = map[string]string{
+	TxTopup: "Пополнение времени", TxPackage: "Пакет", TxRefund: "Возврат", "client_deposit": "Пополнение клиента",
+	"balance_pay": "Оплата с баланса", "bonus_pay": "Оплата бонусами", "booking_hold": "Предоплата брони с баланса",
+	"booking_release": "Предоплата брони на баланс", TxPostpay: "Оплата открытого тарифа", TxWriteoff: "Долг списан",
+	TxBonus: "Бонусы на баланс", TxOpening: "Открытие смены", TxClosing: "Закрытие смены", "sale": "Продажа товара",
+}
+
+var methodNames = map[string]string{"cash": "Наличные", "card": "Карта", "balance": "Баланс", "bonus": "Бонусы", "none": ""}
+
+func csvStamp(u int64) string {
+	if u <= 0 {
+		return ""
+	}
+	return time.Unix(u, 0).Format("2006-01-02 15:04")
+}
+
+// csvDuration — «1:05» (часы:минуты), так Excel не путает с датой
+func csvDuration(sec int64) string {
+	return strconv.FormatInt(sec/3600, 10) + ":" + fmt.Sprintf("%02d", sec%3600/60)
+}
+
+func orName(m map[string]string, k string) string {
+	if v, ok := m[k]; ok {
+		return v
+	}
+	return k
+}
+
+// txCSVCols — операции кассы и продажи товаров (продажа — Transaction с kind "sale").
+var txCSVCols = []csvCol[Transaction]{
+	{"time", "Время", func(t Transaction) string { return csvStamp(t.CreatedAt) }},
+	{"kind", "Операция", func(t Transaction) string { return orName(txKindNames, t.Kind) }},
+	{"pc", "ПК", func(t Transaction) string { return csvSafe(t.PCName) }},
+	{"client", "Клиент", func(t Transaction) string { return csvSafe(t.ClientName) }},
+	{"user", "Сотрудник", func(t Transaction) string { return csvSafe(t.UserName) }},
+	{"shift", "Смена", func(t Transaction) string { return itoa(t.ShiftID) }},
+	{"method", "Способ", func(t Transaction) string { return orName(methodNames, t.Method) }},
+	{"amount", "Сумма", func(t Transaction) string {
+		if t.Kind == TxRefund {
+			return moneyStr(-t.Amount)
+		}
+		return moneyStr(t.Amount)
+	}},
+	{"minutes", "Минут", func(t Transaction) string {
+		if t.Seconds <= 0 {
+			return ""
+		}
+		return itoa(t.Seconds / 60)
+	}},
+	{"note", "Примечание", func(t Transaction) string { return csvSafe(t.Note) }},
+}
+
+// sessionCSVCols — завершённые сеансы: когда начались и закрылись, сколько играли.
+var sessionCSVCols = []csvCol[Session]{
+	{"started", "Начало", func(s Session) string { return csvStamp(s.StartedAt) }},
+	{"ended", "Закрыт", func(s Session) string { return csvStamp(s.EndedAt) }},
+	{"played", "Сыграно (ч:мм)", func(s Session) string { return csvDuration(s.FinalSeconds) }},
+	{"pc", "ПК", func(s Session) string { return csvSafe(s.PCName) }},
+	{"client", "Клиент", func(s Session) string {
+		if s.ClientName == "" {
+			return "Гость"
+		}
+		return csvSafe(s.ClientName)
+	}},
+	{"tariff", "Тариф", func(s Session) string { return csvSafe(s.TariffName) }},
+	{"user", "Сотрудник", func(s Session) string { return csvSafe(s.UserName) }},
+	{"paid_minutes", "Куплено минут", func(s Session) string {
+		if s.Open {
+			return ""
+		}
+		return itoa((s.TotalSeconds + s.PenaltySeconds) / 60)
+	}},
+	{"amount", "Стоимость", func(s Session) string { return moneyStr(s.FinalAmount) }},
+	{"due", "Не оплачено", func(s Session) string { return moneyStr(s.DueAmount) }},
+	{"paused", "Пауза (мин)", func(s Session) string { return itoa(s.PausedTotal / 60) }},
+	{"penalty", "Штраф (мин)", func(s Session) string { return itoa(s.PenaltySeconds / 60) }},
+	{"note", "Примечание", func(s Session) string { return csvSafe(s.Note) }},
+}
+
+// pickCols оставляет колонки из списка keys в их обычном порядке; пустой список — все.
+func pickCols[T any](all []csvCol[T], keys string) []csvCol[T] {
+	want := map[string]bool{}
+	for _, k := range strings.Split(keys, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			want[k] = true
+		}
+	}
+	if len(want) == 0 {
+		return all
+	}
+	out := []csvCol[T]{}
+	for _, c := range all {
+		if want[c.key] {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return all
+	}
+	return out
+}
+
+func writeCSV[T any](w http.ResponseWriter, name string, cols []csvCol[T], rows []T) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Write([]byte("\xEF\xBB\xBF")) // BOM — чтобы Excel открыл кириллицу
+	c := csv.NewWriter(w)
+	c.Comma = ';'
+	head := make([]string, len(cols))
+	for i, col := range cols {
+		head[i] = col.title
+	}
+	c.Write(head)
+	for _, row := range rows {
+		line := make([]string, len(cols))
+		for i, col := range cols {
+			line[i] = col.val(row)
+		}
+		c.Write(line)
+	}
+	c.Flush()
+}
+
+// reportCSVHandler — выгрузка для Excel: what=sessions — сеансы, иначе операции и продажи.
+// cols — ключи колонок через запятую (пусто — все).
 func reportCSVHandler(w http.ResponseWriter, r *http.Request) {
 	f := parseReportFilter(r)
+	cols := r.URL.Query().Get("cols")
+	if r.URL.Query().Get("what") == "sessions" {
+		where, args := "WHERE s.status = 'ended'", []any{}
+		for _, p := range []struct{ key, cond string }{{"from", "s.ended_at >= ?"}, {"to", "s.ended_at < ?"}, {"pc_id", "s.pc_id = ?"}, {"user_id", "s.user_id = ?"}} {
+			if v := parseIntParam(r, p.key); v > 0 {
+				where, args = where+" AND "+p.cond, append(args, v)
+			}
+		}
+		list, err := querySessions(db, where+" ORDER BY s.ended_at", args...)
+		if err != nil {
+			writeAPIErr(w, err)
+			return
+		}
+		writeCSV(w, "vexel-sessions.csv", pickCols(sessionCSVCols, cols), list)
+		return
+	}
 	const all = 1000000
 	txs, err := queryTransactions(f, all)
 	if err != nil {
@@ -132,24 +281,12 @@ func reportCSVHandler(w http.ResponseWriter, r *http.Request) {
 		writeAPIErr(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="vexel-report.csv"`)
-	w.Write([]byte("\xEF\xBB\xBF")) // BOM — чтобы Excel открыл кириллицу
-	c := csv.NewWriter(w)
-	c.Comma = ';'
-	stamp := func(u int64) string { return time.Unix(u, 0).Format("2006-01-02 15:04:05") }
-	c.Write([]string{"Время", "Операция", "ПК", "Клиент", "Сотрудник", "Смена", "Способ", "Сумма", "Примечание"})
-	for _, t := range txs {
-		amount := t.Amount
-		if t.Kind == TxRefund {
-			amount = -amount
-		}
-		c.Write([]string{stamp(t.CreatedAt), t.Kind, csvSafe(t.PCName), csvSafe(t.ClientName), csvSafe(t.UserName), itoa(t.ShiftID), t.Method, moneyStr(amount), csvSafe(t.Note)})
-	}
 	for _, s := range sales {
-		c.Write([]string{stamp(s.CreatedAt), "sale", "", "", csvSafe(s.UserName), itoa(s.ShiftID), s.Method, moneyStr(s.Amount), csvSafe(s.ProductName + " ×" + itoa(s.Qty))})
+		txs = append(txs, Transaction{Kind: "sale", UserName: s.UserName, ShiftID: s.ShiftID, Method: s.Method,
+			Amount: s.Amount, CreatedAt: s.CreatedAt, Note: s.ProductName + " ×" + itoa(s.Qty)})
 	}
-	c.Flush()
+	sort.SliceStable(txs, func(i, j int) bool { return txs[i].CreatedAt < txs[j].CreatedAt })
+	writeCSV(w, "vexel-report.csv", pickCols(txCSVCols, cols), txs)
 }
 
 // csvSafe не даёт Excel выполнить текст как формулу (имя клиента вводит сам клиент).

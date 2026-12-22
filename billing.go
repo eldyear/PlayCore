@@ -244,7 +244,7 @@ const sessionSelect = `
 	       s.shift_id, s.started_at, s.ends_at, s.paused_at, s.status,
 	       s.total_seconds, s.total_amount, s.ended_at, s.note,
 	       s.paused_total, s.final_seconds, s.final_amount, s.open, s.rate, s.due_amount, s.balance_limited,
-	       s.base_seconds, s.base_amount
+	       s.base_seconds, s.base_amount, s.penalty_seconds
 	FROM sessions s
 	LEFT JOIN pcs p ON p.id = s.pc_id
 	LEFT JOIN clients c ON c.id = s.client_id
@@ -267,7 +267,7 @@ func querySessions(q Q, tail string, args ...any) ([]Session, error) {
 			&s.ShiftID, &s.StartedAt, &s.EndsAt, &s.PausedAt, &s.Status,
 			&s.TotalSeconds, &s.TotalAmount, &s.EndedAt, &s.Note,
 			&s.PausedTotal, &s.FinalSeconds, &s.FinalAmount, &open, &s.Rate, &s.DueAmount, &limited,
-			&s.BaseSeconds, &s.BaseAmount); err != nil {
+			&s.BaseSeconds, &s.BaseAmount, &s.PenaltySeconds); err != nil {
 			return nil, err
 		}
 		s.Open, s.BalanceLimited = open == 1, limited == 1
@@ -554,6 +554,42 @@ func extendSession(q Q, id int64, p startParams) (seconds int64, amount float64,
 	err = run(q, "UPDATE sessions SET ends_at = ends_at + ?, total_seconds = total_seconds + ?, total_amount = total_amount + ?, low_notified = 0 WHERE id = ?",
 		seconds, seconds, amount, id)
 	return seconds, amount, err
+}
+
+// penaltySession отнимает время у сеанса. Предоплата: время сокращается, деньги не возвращаются.
+// Открытый тариф: к оплате добавляется стоимость этих минут (с баланса время уменьшится само).
+// Возвращает, сколько секунд отнято и сколько добавлено к оплате.
+func penaltySession(q Q, id, minutes int64) (seconds int64, amount float64, err error) {
+	if minutes <= 0 || minutes > 24*60 {
+		return 0, 0, fail(400, "Укажите штраф от 1 минуты до 24 часов")
+	}
+	s, err := loadSession(q, id)
+	if err != nil {
+		return 0, 0, err
+	}
+	if s.Status == SessionEnded {
+		return 0, 0, fail(400, "Сеанс уже завершён")
+	}
+	seconds = minutes * 60
+	if s.Open {
+		amount = round2(float64(minutes) * s.Rate)
+		if err := run(q, "UPDATE sessions SET base_amount = base_amount + ?, penalty_seconds = penalty_seconds + ? WHERE id = ?",
+			amount, seconds, id); err != nil {
+			return 0, 0, err
+		}
+		if s.BalanceLimited && s.ClientID > 0 {
+			err = syncBalanceLimit(q, s.ClientID)
+		}
+		return seconds, amount, err
+	}
+	left := s.TotalSeconds - activeSeconds(s, nowUnix())
+	if left <= 0 {
+		return 0, 0, fail(400, "Время уже закончилось")
+	}
+	seconds = min(seconds, left)
+	err = run(q, "UPDATE sessions SET ends_at = ends_at - ?, total_seconds = total_seconds - ?, penalty_seconds = penalty_seconds + ? WHERE id = ?",
+		seconds, seconds, seconds, id)
+	return seconds, 0, err
 }
 
 // extendTariff: явный тариф → почасовой тариф сеанса → поминутная цена ПК.

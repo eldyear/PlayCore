@@ -169,6 +169,8 @@ func initDB() {
 	// Пересадка: сыгранное до неё и его стоимость
 	ensureColumn("sessions", "base_seconds", secType+" NOT NULL DEFAULT 0")
 	ensureColumn("sessions", "base_amount", numType+" NOT NULL DEFAULT 0")
+	// Штраф: сколько времени отнято у сеанса
+	ensureColumn("sessions", "penalty_seconds", secType+" NOT NULL DEFAULT 0")
 
 	// Таблица броней
 	if driver == "postgres" {
