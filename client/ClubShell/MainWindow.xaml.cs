@@ -23,6 +23,9 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int processId);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
     [DllImport("user32.dll")] private static extern int GetKeyboardLayoutList(int nBuff, [Out] IntPtr[] lpList);
     [DllImport("user32.dll")] private static extern IntPtr ActivateKeyboardLayout(IntPtr hkl, uint flags);
@@ -1023,6 +1026,7 @@ public partial class MainWindow : Window
     {
         RegisterView.Visibility = Visibility.Collapsed;
         MenuView.Visibility = Visibility.Collapsed;
+        MouseView.Visibility = Visibility.Collapsed;
     }
 
     private void ApplyStatus(AgentStatus s)
@@ -1310,9 +1314,62 @@ public partial class MainWindow : Window
             await LaunchGameAsync(vm.Game);
     }
 
+    private int _bringWatch; // номер текущего слежения за окном запущенной игры
+
+    /// <summary>
+    /// Игру часто запускает посредник (Steam, Epic, лаунчер самой игры), и Windows не даёт её окну выйти вперёд:
+    /// окно открывается позади лаунчера, пока не нажмёшь Alt+Tab. Поэтому 90 секунд следим за новыми окнами
+    /// и выводим их, но только пока впереди сам лаунчер: игру, которая уже на экране, и окно, выбранное гостем, не трогаем.
+    /// Каждое новое окно выводим не больше одного раза; зависшее (игра грузится) — когда снова начнёт отвечать.
+    /// </summary>
+    private async void BringNewWindowsToFront(HashSet<IntPtr> before)
+    {
+        var id = ++_bringWatch;
+        var seen = new HashSet<IntPtr>(before);
+        var pending = new List<IntPtr>(); // новые окна, которые ещё не выводили
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < TimeSpan.FromSeconds(90) && id == _bringWatch)
+        {
+            await Task.Delay(400);
+            if (id != _bringWatch) return;
+            try
+            {
+                var mine = new WindowInteropHelper(this).Handle;
+                var front = GetForegroundWindow();
+                foreach (var w in EnumerateWindows(icons: false))
+                    if (seen.Add(w.Hwnd))
+                    {
+                        // ждём, если впереди лаунчер или то, что открылось после запуска (окошко Steam «Запуск…»);
+                        // впереди окно, которое гость открыл раньше сам, — не ждём
+                        if (front == mine || front == IntPtr.Zero || !before.Contains(front)) pending.Add(w.Hwnd);
+                    }
+                pending.Remove(front); // уже впереди само — больше не трогаем, даже если гость потом вернётся в лаунчер
+                pending.RemoveAll(h => !IsWindow(h) || !IsWindowVisible(h));
+                if (pending.Count == 0 || !CanSwitch || _switcherVisible || _launching) continue;
+                if (front != mine && front != IntPtr.Zero) continue;
+                var target = pending.FirstOrDefault(h => !IsHungAppWindow(h)); // в зависшее окно не лезем: лаунчер подвиснет вместе с ним
+                if (target == IntPtr.Zero) continue;
+                pending.Remove(target);
+                var title = new StringBuilder(256);
+                GetWindowText(target, title, title.Capacity);
+                Log.Write("игра: вывожу вперёд «" + title + "»");
+                FocusWindow(target);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("игра: окно не выведено: " + ex.Message);
+                return;
+            }
+        }
+    }
+
     private async Task LaunchGameAsync(GameConfig g)
     {
         _launching = true;
+        var before = new HashSet<IntPtr>();
+        try { foreach (var w in EnumerateWindows(icons: false)) before.Add(w.Hwnd); } catch { }
+        // лаунчер сейчас впереди, поэтому может разрешить любому процессу (Steam, игре) забрать экран
+        AllowSetForegroundWindow(-1); // ASFW_ANY
         LoadingText.Text = "Запускаем " + g.Name;
         LoadingOverlay.Visibility = Visibility.Visible;
         try
@@ -1361,11 +1418,91 @@ public partial class MainWindow : Window
         {
             LoadingOverlay.Visibility = Visibility.Collapsed;
             _launching = false;
+            BringNewWindowsToFront(before);
         }
     }
 
+    private bool _mouseLoading;
+
     private void MouseBtn_Click(object sender, RoutedEventArgs e)
     {
+        CloseForms();
+        LoadMouse();
+        MouseView.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Показать в окне «Мышь» то, что сейчас стоит в Windows.</summary>
+    private void LoadMouse()
+    {
+        _mouseLoading = true;
+        try
+        {
+            var s = MouseSettings.Read();
+            MouseSpeedSlider.Value = Math.Clamp(s.Speed, MouseSettings.MinSpeed, MouseSettings.MaxSpeed);
+            MouseWheelSlider.Value = Math.Clamp(s.Wheel, MouseSettings.MinWheel, MouseSettings.MaxWheel);
+            MouseDoubleSlider.Value = Math.Clamp((int)s.DoubleClick, MouseSettings.MinDoubleClick, MouseSettings.MaxDoubleClick);
+            ShowMouseToggle(MousePrecisionBtn, MouseSettings.Precision(s));
+            ShowMouseToggle(MouseSwapBtn, s.Swapped);
+        }
+        catch (Exception ex) { Log.Write("мышь: не прочитано: " + ex.Message); }
+        finally { _mouseLoading = false; }
+        ShowMouseValues();
+    }
+
+    private void ShowMouseValues()
+    {
+        MouseSpeedText.Text = ((int)MouseSpeedSlider.Value).ToString();
+        MouseWheelText.Text = ((int)MouseWheelSlider.Value).ToString();
+        MouseDoubleText.Text = (int)MouseDoubleSlider.Value + " мс";
+    }
+
+    private static void ShowMouseToggle(Button b, bool on)
+    {
+        b.Tag = on;
+        b.Content = on ? "Вкл" : "Выкл";
+        b.Background = (Brush)Application.Current.Resources[on ? "Play" : "Raised"];
+        b.Foreground = (Brush)Application.Current.Resources[on ? "Ink" : "Light"];
+    }
+
+    private void MouseSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_mouseLoading || !IsLoaded) return; // при загрузке разметки ползунки тоже срабатывают
+        ShowMouseValues();
+        try
+        {
+            var v = (int)Math.Round(e.NewValue);
+            if (sender == MouseSpeedSlider) MouseSettings.SetSpeed(v);
+            else if (sender == MouseWheelSlider) MouseSettings.SetWheel(v);
+            else if (sender == MouseDoubleSlider) MouseSettings.SetDoubleClick(v);
+        }
+        catch (Exception ex) { Log.Write("мышь: не изменено: " + ex.Message); }
+    }
+
+    private void MousePrecision_Click(object sender, RoutedEventArgs e)
+    {
+        var on = MousePrecisionBtn.Tag is not true;
+        try { MouseSettings.SetPrecision(on); } catch (Exception ex) { Log.Write("мышь: точность: " + ex.Message); }
+        ShowMouseToggle(MousePrecisionBtn, on);
+    }
+
+    private void MouseSwap_Click(object sender, RoutedEventArgs e)
+    {
+        var on = MouseSwapBtn.Tag is not true;
+        try { MouseSettings.SetSwapped(on); } catch (Exception ex) { Log.Write("мышь: кнопки: " + ex.Message); }
+        ShowMouseToggle(MouseSwapBtn, on);
+    }
+
+    private void MouseReset_Click(object sender, RoutedEventArgs e)
+    {
+        MouseSettings.Restore();
+        LoadMouse();
+    }
+
+    private void MouseClose_Click(object sender, RoutedEventArgs e) => MouseView.Visibility = Visibility.Collapsed;
+
+    private void MouseWindows_Click(object sender, RoutedEventArgs e)
+    {
+        MouseView.Visibility = Visibility.Collapsed;
         if (!MouseSettings.OpenDialog()) ShowToast("Настройки мыши не открылись");
     }
 
@@ -1574,7 +1711,7 @@ public partial class MainWindow : Window
         _windows = null;
     }
 
-    private List<WinInfo> EnumerateWindows()
+    private List<WinInfo> EnumerateWindows(bool icons = true)
     {
         var result = new List<WinInfo>();
         var myHwnd = new WindowInteropHelper(this).Handle;
@@ -1589,7 +1726,12 @@ public partial class MainWindow : Window
             var title = sb.ToString().Trim();
             if (title.Length == 0) return true;
             if (title == "Program Manager" || title == "Vexel") return true;
-            result.Add(new WinInfo { Hwnd = hwnd, Title = title, Icon = GetWindowIcon(hwnd) });
+            if (!icons)
+            {
+                GetWindowThreadProcessId(hwnd, out uint pid);
+                if (pid == Environment.ProcessId) return true; // свои окна (уведомления и т. п.)
+            }
+            result.Add(new WinInfo { Hwnd = hwnd, Title = title, Icon = icons ? GetWindowIcon(hwnd) : null });
             return true;
         }, IntPtr.Zero);
         return result;

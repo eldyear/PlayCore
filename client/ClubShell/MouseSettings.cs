@@ -61,7 +61,7 @@ public static class MouseSettings
             if (want?.Accel is not { Length: 3 }) return;
             var now = Read();
             var changed = false;
-            if (now.Speed != want.Speed) { SystemParametersInfo(SPI_SETMOUSESPEED, 0, (IntPtr)want.Speed, Save); changed = true; }
+            if (now.Speed != want.Speed) { SetSpeed(want.Speed); changed = true; }
             if (!now.Accel.AsSpan().SequenceEqual(want.Accel)) { SystemParametersInfo(SPI_SETMOUSE, 0, want.Accel, Save); changed = true; }
             if (now.Swapped != want.Swapped) { SwapMouseButton(want.Swapped); changed = true; }
             if (now.DoubleClick != want.DoubleClick) { SetDoubleClickTime(want.DoubleClick); changed = true; }
@@ -69,6 +69,33 @@ public static class MouseSettings
             if (changed) Log.Write("мышь: настройки прошлого гостя сброшены");
         }
         catch (Exception ex) { Log.Write("мышь: не сброшено: " + ex.Message); }
+    }
+
+    // Изменения из окна «Мышь» лаунчера. Действуют сразу; после гостя Restore() вернёт образец.
+    public const int MinSpeed = 1, MaxSpeed = 20, MinWheel = 1, MaxWheel = 20, MinDoubleClick = 200, MaxDoubleClick = 900;
+
+    // Windows берёт скорость из pvParam, Wine — из uiParam; передаём в оба
+    public static void SetSpeed(int v)
+    {
+        v = Math.Clamp(v, MinSpeed, MaxSpeed);
+        SystemParametersInfo(SPI_SETMOUSESPEED, (uint)v, (IntPtr)v, Save);
+    }
+
+    public static void SetWheel(int v) => SystemParametersInfo(SPI_SETWHEELSCROLLLINES, (uint)Math.Clamp(v, MinWheel, MaxWheel), IntPtr.Zero, Save);
+
+    public static void SetDoubleClick(int ms) => SetDoubleClickTime((uint)Math.Clamp(ms, MinDoubleClick, MaxDoubleClick));
+
+    public static void SetSwapped(bool swap) => SwapMouseButton(swap);
+
+    /// <summary>«Повышенная точность указателя» Windows (ускорение). Игроки обычно выключают.</summary>
+    public static bool Precision(State s) => s.Accel is { Length: 3 } && s.Accel[2] != 0;
+
+    public static void SetPrecision(bool on)
+    {
+        var a = Read().Accel;
+        if (on) { a[0] = a[0] == 0 ? 6 : a[0]; a[1] = a[1] == 0 ? 10 : a[1]; a[2] = 1; }
+        else a = new int[3];
+        SystemParametersInfo(SPI_SETMOUSE, 0, a, Save);
     }
 
     /// <summary>Окно «Свойства: Мышь» (скорость, кнопки, колесо). Работает и без рабочего стола.</summary>

@@ -151,6 +151,55 @@
             </Border>
         </Border>
 
+        <!-- ===== Мышь ===== -->
+        <Border x:Name="MouseView" local:Motion.Pop="1" Visibility="Collapsed" Background="{StaticResource Shade}">
+            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="460" Background="{StaticResource Floor}" Padding="32,28" local:Motion.Pop="0.87">
+                <StackPanel TextElement.Foreground="{StaticResource Light}">
+                    <TextBlock Text="Мышь" FontSize="24" FontWeight="Bold"/>
+                    <TextBlock Text="Меняется сразу. После вашего сеанса всё вернётся как было." FontSize="14" Foreground="{StaticResource LightDim}" TextWrapping="Wrap" Margin="0,6,0,8"/>
+
+                    <DockPanel Margin="0,14,0,0">
+                        <TextBlock x:Name="MouseSpeedText" DockPanel.Dock="Right" FontFamily="{StaticResource NumFont}" FontSize="17"/>
+                        <TextBlock Text="Скорость указателя" FontSize="15"/>
+                    </DockPanel>
+                    <Slider x:Name="MouseSpeedSlider" Minimum="1" Maximum="20" SmallChange="1" LargeChange="1" IsSnapToTickEnabled="True" TickFrequency="1" IsMoveToPointEnabled="True" ValueChanged="MouseSlider_ValueChanged"/>
+
+                    <DockPanel Margin="0,14,0,0">
+                        <TextBlock x:Name="MouseWheelText" DockPanel.Dock="Right" FontFamily="{StaticResource NumFont}" FontSize="17"/>
+                        <TextBlock Text="Колесо: строк за щелчок" FontSize="15"/>
+                    </DockPanel>
+                    <Slider x:Name="MouseWheelSlider" Minimum="1" Maximum="20" SmallChange="1" LargeChange="1" IsSnapToTickEnabled="True" TickFrequency="1" IsMoveToPointEnabled="True" ValueChanged="MouseSlider_ValueChanged"/>
+
+                    <DockPanel Margin="0,14,0,0">
+                        <TextBlock x:Name="MouseDoubleText" DockPanel.Dock="Right" FontFamily="{StaticResource NumFont}" FontSize="17"/>
+                        <TextBlock Text="Двойной щелчок: пауза" FontSize="15"/>
+                    </DockPanel>
+                    <Slider x:Name="MouseDoubleSlider" Minimum="200" Maximum="900" SmallChange="50" LargeChange="50" IsSnapToTickEnabled="True" TickFrequency="50" IsMoveToPointEnabled="True" ValueChanged="MouseSlider_ValueChanged"/>
+
+                    <DockPanel Margin="0,18,0,0">
+                        <Button x:Name="MousePrecisionBtn" DockPanel.Dock="Right" Click="MousePrecision_Click" Style="{StaticResource PlainButton}" Height="34" FontSize="14" MinWidth="76"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Повышенная точность" FontSize="15"/>
+                            <TextBlock Text="Ускорение указателя. В играх обычно выключают" FontSize="13" Foreground="{StaticResource LightDim}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,12,0,0">
+                        <Button x:Name="MouseSwapBtn" DockPanel.Dock="Right" Click="MouseSwap_Click" Style="{StaticResource PlainButton}" Height="34" FontSize="14" MinWidth="76"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Для левой руки" FontSize="15"/>
+                            <TextBlock Text="Левая и правая кнопки меняются местами" FontSize="13" Foreground="{StaticResource LightDim}"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <DockPanel Margin="0,26,0,0" LastChildFill="False">
+                        <Button Content="Готово" Click="MouseClose_Click" Style="{StaticResource PlainButton}" Background="{StaticResource Play}" Foreground="{StaticResource Ink}" MinWidth="130"/>
+                        <Button Content="Как было" Click="MouseReset_Click" Style="{StaticResource PlainButton}" Margin="8,0,0,0" ToolTip="Вернуть настройки клуба"/>
+                        <Button Content="Windows" DockPanel.Dock="Right" Click="MouseWindows_Click" Style="{StaticResource PlainButton}" Height="34" FontSize="14" Background="Transparent" Foreground="{StaticResource LightDim}" ToolTip="Окно настроек мыши Windows"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+
         <!-- ===== Магазин ===== -->
         <Border x:Name="MenuView" local:Motion.Pop="1" Visibility="Collapsed" Background="{StaticResource Shade}">
             <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource Plate}" Width="520" MaxHeight="680" Padding="32,28" local:Motion.Pop="0.87">
