@@ -122,6 +122,10 @@
                 </Grid>
             </DockPanel>
 
+            <!-- Версия лаунчера: мелко в углу, клики проходят насквозь -->
+            <TextBlock x:Name="VersionText" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,10"
+                       FontSize="12" Foreground="{StaticResource LightDim}" Opacity="0.6" IsHitTestVisible="False"/>
+
             <!-- Запуск игры -->
             <Border x:Name="LoadingOverlay" local:Motion.Pop="1" Grid.ColumnSpan="2" Visibility="Collapsed" Background="{StaticResource Shade}">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="40" local:Motion.Pop="0.87">

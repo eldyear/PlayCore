@@ -124,6 +124,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        VersionText.Text = "Vexel " + AppVersion.Current;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
