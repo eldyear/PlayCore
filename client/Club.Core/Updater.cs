@@ -25,6 +25,8 @@ public class Updater
     }
 
     public string PublicKey { get; set; } = UpdatePackage.DefaultPublicKey();
+    /// <summary>Переключатель «Настраивать Windows» из панели: "on", "off", "" — как при установке; null — сервер не сказал.</summary>
+    public string WindowsTune { get; private set; }
     public string Heartbeat { get; set; } = Core.Heartbeat.DefaultPath();
     public TimeSpan Stable { get; set; } = TimeSpan.FromSeconds(30);   // столько новый лаунчер должен проработать подряд
     public TimeSpan Deadline { get; set; } = TimeSpan.FromMinutes(3);  // иначе — откат
@@ -175,6 +177,7 @@ public class Updater
             using var resp = await _http.SendAsync(Request(cfg, HttpMethod.Get, "?v=" + AppVersion.Current), ct);
             if (!resp.IsSuccessStatusCode) return "";
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (doc.RootElement.TryGetProperty("win_tune", out var tune) && tune.ValueKind == JsonValueKind.String) WindowsTune = tune.GetString();
             return doc.RootElement.GetProperty("version").GetString() ?? "";
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException) { return ""; } // нет связи или старый сервер

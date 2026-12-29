@@ -156,6 +156,10 @@ func initDB() {
 	ensureColumn("pcs", "disks", "TEXT NOT NULL DEFAULT ''")
 	// Оболочка-киоск на месте (false = снят шелл)
 	ensureColumn("pcs", "shell_ok", "INTEGER NOT NULL DEFAULT 1")
+	// Настройка Windows для клуба (от службы лаунчера, JSON PCWindows)
+	ensureColumn("pcs", "win_state", "TEXT NOT NULL DEFAULT ''")
+	// Переключатель из панели: '' — как при установке, 'on' — настраивать, 'off' — только проверять
+	ensureColumn("pcs", "win_tune", "TEXT NOT NULL DEFAULT ''")
 	// Пароль клиента (вход в личный кабинет)
 	ensureColumn("clients", "password_hash", "TEXT NOT NULL DEFAULT ''")
 	// Открытый тариф (оплата по завершении)

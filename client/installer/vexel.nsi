@@ -2,12 +2,14 @@
 ; Ставит файлы и запускает мастер (ClubShell.exe -setup). Повторный запуск обновляет, настройки остаются.
 ; Тихо, для многих ПК: положите рядом agent.json и запустите VexelSetup.exe /S — мастер не появится.
 ; /D=ПУТЬ (последним, без кавычек) — другая папка.
+; /NOTUNE — не настраивать Windows (служба будет только проверять и показывать в панели, что не так).
 Unicode true
 Target amd64-unicode
 SetCompressor /SOLID lzma
 RequestExecutionLevel admin
 !include MUI2.nsh
 !include FileFunc.nsh
+!include Sections.nsh
 !include "files.nsh" ; список файлов, создаёт release.sh
 
 !define SERVICE "GCAgentWatchdog"
@@ -34,12 +36,18 @@ VIAddVersionKey /LANG=1049 "LegalCopyright" "Vexel"
 !define MUI_WELCOMEPAGE_TEXT "Лаунчер для игрового места. После установки этот компьютер подключится к панели клуба по коду.$\r$\n$\r$\nЗапускайте установку под той учётной записью Windows, под которой будут играть.$\r$\n$\r$\nЕсли Vexel уже установлен, он обновится, а настройки сохранятся."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
+!define MUI_COMPONENTSPAGE_NODESC
+!define MUI_PAGE_HEADER_TEXT "Настройка Windows"
+!define MUI_PAGE_HEADER_SUBTEXT "Что ещё сделать на этом компьютере"
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Vexel выключит «быстрый запуск» Windows и энергосбережение сетевой карты: из-за них посреди игры пропадает интернет, а помогает только перезагрузка. Заодно разрешит включение по сети. Vexel будет следить, чтобы обновления Windows этого не вернули."
+!insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Russian"
 
 Var Existed
+Var Tune
 
 ; net stop дожидается остановки; sc stop — нет, и файлы остались бы заняты
 !macro StopVexel
@@ -54,6 +62,8 @@ Function .onInit
   SetRegView 64
   SetShellVarContext all
   StrCpy $Existed 0
+  StrCpy $Tune 0
+  Call NoTuneOption
   ; уже стоит (в том числе поставлен старым способом, в произвольной папке) — обновляем там же
   ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\${SERVICE}" "ImagePath"
   ${If} $0 != ""
@@ -77,11 +87,24 @@ Function un.onInit
   SetShellVarContext all
 FunctionEnd
 
-Section "Vexel"
+Section "Настроить Windows для клуба (рекомендуется)" SecTune
+  StrCpy $Tune 1
+SectionEnd
+
+Section "Vexel" SecMain
+  SectionIn RO
   !insertmacro StopVexel
   RMDir /r "$INSTDIR\.update" ; недокачанное автообновление от прежней версии
   !insertmacro VexelFiles
   SetOutPath "$INSTDIR"
+
+  ; без галочки служба только проверяет Windows (WindowsTuning.OffMarker)
+  ${If} $Tune == 1
+    Delete "$INSTDIR\no-windows-tuning"
+  ${Else}
+    FileOpen $1 "$INSTDIR\no-windows-tuning" w
+    FileClose $1
+  ${EndIf}
 
   ; в Program Files игровой пользователь не пишет, а обложки игр лаунчер кэширует сам
   CreateDirectory "$INSTDIR\games"
@@ -123,6 +146,16 @@ Section "Vexel"
   SetAutoClose true
 SectionEnd
 
+; после секций: ${SecTune} известен только после её объявления
+Function NoTuneOption
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/NOTUNE" $1
+  ${IfNot} ${Errors}
+    !insertmacro UnselectSection ${SecTune}
+  ${EndIf}
+FunctionEnd
+
 Section "Uninstall"
   ; сначала вернуть рабочий стол: без файлов, но с оболочкой Vexel игровой пользователь увидел бы чёрный экран
   ClearErrors
@@ -140,6 +173,8 @@ Section "Uninstall"
   Delete "$INSTDIR\agent.json"
   Delete "$INSTDIR\agent.log"
   Delete "$INSTDIR\watchdog.log"
+  Delete "$INSTDIR\windows.json"
+  Delete "$INSTDIR\no-windows-tuning"
   Delete "$INSTDIR\uninstall.exe"
   Delete "$SMPROGRAMS\Настройка Vexel.lnk"
   RMDir "$INSTDIR\games" ; ярлыки игр — владельца, удаляем только пустую папку

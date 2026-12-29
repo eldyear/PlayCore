@@ -276,12 +276,14 @@ func agentUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db.Exec("UPDATE pcs SET updater_seen = ? WHERE id = ?", nowUnix(), id)
+	var tune string // служба 1.2.4+ включает или выключает настройку Windows по переключателю из панели
+	db.QueryRow("SELECT win_tune FROM pcs WHERE id = ?", id).Scan(&tune)
 	h, offer := launcherOffer(id, r.URL.Query().Get("v"))
 	if !offer {
-		writeJSON(w, 200, map[string]string{"version": ""})
+		writeJSON(w, 200, map[string]string{"version": "", "win_tune": tune})
 		return
 	}
-	writeJSON(w, 200, map[string]interface{}{"version": h.Version, "size": h.Size})
+	writeJSON(w, 200, map[string]interface{}{"version": h.Version, "size": h.Size, "win_tune": tune})
 }
 
 func agentUpdateFileHandler(w http.ResponseWriter, r *http.Request) {

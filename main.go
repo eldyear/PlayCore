@@ -144,6 +144,7 @@ func buildMux() *http.ServeMux {
 	mux.HandleFunc("POST /api/pcs/message-all", authMiddleware(pcMessageAllHandler))
 	mux.HandleFunc("PUT /api/pcs/{id}/layout", adminMiddleware(pcLayoutHandler))
 	mux.HandleFunc("POST /api/pcs/{id}/maintenance", adminMiddleware(pcMaintenanceHandler))
+	mux.HandleFunc("POST /api/pcs/{id}/windows-tune", adminMiddleware(pcWindowsTuneHandler))
 	mux.HandleFunc("POST /api/pcs/{id}/wake", authMiddleware(pcWakeHandler))
 	mux.HandleFunc("POST /api/agent/command-ack", agentCommandAckHandler)
 	mux.HandleFunc("POST /api/agent/message-ack", agentMessageAckHandler)

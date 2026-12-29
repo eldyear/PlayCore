@@ -16,6 +16,9 @@ public static class MacAddresses
         "hyper-v", "vmware", "virtualbox", "loopback", "bluetooth", "wi-fi direct", "npcap", "tunnel"
     };
 
+    public static bool IsVirtual(string description) =>
+        Virtual.Any(v => (description ?? "").Contains(v, StringComparison.OrdinalIgnoreCase));
+
     public static List<string> Current() => Pick(All());
 
     /// <summary>MAC проводной карты — для включения по сети (Wi-Fi так не включить). Пусто, если её нет.</summary>
@@ -42,7 +45,7 @@ public static class MacAddresses
     /// <summary>Первой идёт карта, через которую ПК сейчас в сети: её MAC увидит администратор.</summary>
     public static List<string> Pick(IEnumerable<Nic> nics) => nics
         .Where(n => n.Mac.Length == 12 && n.Mac != "000000000000")
-        .Where(n => !Virtual.Any(v => n.Description.Contains(v, StringComparison.OrdinalIgnoreCase)))
+        .Where(n => !IsVirtual(n.Description))
         .OrderByDescending(n => n.Up && n.Gateway).ThenByDescending(n => n.Up).ThenByDescending(n => n.Ethernet)
         .ThenBy(n => n.Mac, StringComparer.Ordinal)
         .Select(n => string.Join(":", Enumerable.Range(0, 6).Select(i => n.Mac.Substring(i * 2, 2).ToUpperInvariant())))

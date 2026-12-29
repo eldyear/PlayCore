@@ -735,6 +735,26 @@ public partial class MainWindow : Window
         return bmp;
     }
 
+    private DateTime _windowsReportAt;
+    private DateTime _windowsReportSeenAt;
+
+    /// <summary>Служба-сторож переписала windows.json (проверка Windows после переключателя в панели).</summary>
+    private bool WindowsReportChanged()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _windowsReportSeenAt < TimeSpan.FromSeconds(30)) return false; // не трогать диск каждую секунду
+        _windowsReportSeenAt = now;
+        try
+        {
+            var t = File.GetLastWriteTimeUtc(Path.Combine(AppContext.BaseDirectory, WindowsTuning.FileName));
+            if (t == DateTime.FromFileTimeUtc(0) || t == _windowsReportAt) return false;
+            var first = _windowsReportAt == default;
+            _windowsReportAt = t;
+            return !first; // первый раз отчёт и так уходит при запуске
+        }
+        catch { return false; }
+    }
+
     private async Task SendHardwareAsync()
     {
         if (_hardwareBusy) return;
@@ -923,8 +943,8 @@ public partial class MainWindow : Window
             }
             catch { }
 
-            // Железо и диски: при старте и раз в час
-            if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _nextHardwareAt)
+            // Железо и диски: при старте и раз в час; итог проверки Windows — сразу, как служба его обновила
+            if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _nextHardwareAt || WindowsReportChanged())
                 _ = SendHardwareAsync();
 
             AgentStatus status = null;

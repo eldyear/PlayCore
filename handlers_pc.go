@@ -15,7 +15,7 @@ import (
 func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 	rows, err := db.Query(`
 		SELECT p.id, p.name, p.zone, p.zone_id, p.tariff_id, p.status, p.current_session_id, p.is_online, p.last_seen, p.notes,
-			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.mac_bound, p.disks, p.shell_ok, p.kind,
+			p.layout, p.comment, p.cpu, p.ram, p.gpu, p.maintenance, p.mac, p.mac_bound, p.disks, p.shell_ok, p.kind, p.win_state, p.win_tune,
 			COALESCE(s.id,0), COALESCE(s.ends_at,0), COALESCE(s.started_at,0), COALESCE(s.client_id,0), COALESCE(c.name,''),
 			COALESCE(s.status,''), COALESCE(s.paused_at,0), COALESCE(s.open,0), COALESCE(s.paused_total,0)
 		FROM pcs p
@@ -35,15 +35,16 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 		var sessID, endsAt, startedAt, clientID, pausedAt, pausedTotal int64
 		var clientName, sessStatus string
 		var isOnline, maintenance, shellOk, sessionOpen int
-		var disksJSON string
+		var disksJSON, winJSON string
 		rows.Scan(&p.ID, &p.Name, &p.Zone, &p.ZoneID, &p.TariffID, &p.Status, &p.CurrentSessionID, &isOnline, &p.LastSeen, &p.Notes,
-			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &p.MACBound, &disksJSON, &shellOk, &p.Kind,
+			&p.Layout, &p.Comment, &p.CPU, &p.RAM, &p.GPU, &maintenance, &p.MAC, &p.MACBound, &disksJSON, &shellOk, &p.Kind, &winJSON, &p.WinTune,
 			&sessID, &endsAt, &startedAt, &clientID, &clientName, &sessStatus, &pausedAt, &sessionOpen, &pausedTotal)
 		p.IsOnline = isOnline == 1
 		p.Maintenance = maintenance == 1
 		p.ShellOk = shellOk == 1
 		p.SessionOpen = sessionOpen == 1
 		p.Disks = parseDisks(disksJSON)
+		p.Windows = parseWindows(winJSON)
 
 		if p.Maintenance && sessID == 0 {
 			p.Status = PCStatusMaintenance
@@ -108,6 +109,7 @@ func pcsListHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	sameIPIssues(list)
 	writeJSON(w, 200, map[string]interface{}{"pcs": list})
 }
 
@@ -702,13 +704,14 @@ func validCommand(kind string) bool {
 // agentHardwareHandler — приём данных о железе и дисках от агента.
 func agentHardwareHandler(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		PCID    int64  `json:"pc_id"`
-		CPU     string `json:"cpu"`
-		RAM     string `json:"ram"`
-		GPU     string `json:"gpu"`
-		Disks   []Disk `json:"disks"`
-		ShellOk *bool  `json:"shell_ok"`
-		MAC     string `json:"mac"` // сетевая карта для Wake-on-LAN
+		PCID    int64      `json:"pc_id"`
+		CPU     string     `json:"cpu"`
+		RAM     string     `json:"ram"`
+		GPU     string     `json:"gpu"`
+		Disks   []Disk     `json:"disks"`
+		ShellOk *bool      `json:"shell_ok"`
+		MAC     string     `json:"mac"`     // сетевая карта для Wake-on-LAN
+		Windows *PCWindows `json:"windows"` // старый лаунчер не присылает
 	}
 	if err := jsonDecode(r, &req); err != nil || req.PCID <= 0 {
 		writeErr(w, 400, "Некорректный запрос")
@@ -725,6 +728,11 @@ func agentHardwareHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		db.Exec("UPDATE pcs SET cpu = ?, ram = ?, gpu = ?, disks = ?, last_seen = ? WHERE id = ?",
 			req.CPU, req.RAM, req.GPU, string(disksJSON), nowUnix(), req.PCID)
+	}
+	if req.Windows != nil {
+		if b, err := json.Marshal(req.Windows); err == nil {
+			db.Exec("UPDATE pcs SET win_state = ? WHERE id = ?", string(b), req.PCID)
+		}
 	}
 	// MAC для включения по сети заполняется сам, если администратор не вписал его вручную
 	if _, err := parseMAC(req.MAC); err == nil {

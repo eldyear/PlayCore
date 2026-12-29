@@ -41,6 +41,8 @@ public class WatchdogWorker : BackgroundService, Updater.IHost
 
         // не все ПК сразу: после общего включения клуба они спрашивали бы сервер в одну секунду
         var nextCheck = DateTime.UtcNow.AddSeconds(Random.Shared.Next(20, 80));
+        // настройка Windows для клуба: сразу и раз в 6 часов (обновления Windows иногда возвращают «быстрый запуск»)
+        var nextTune = DateTime.UtcNow;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -51,10 +53,20 @@ public class WatchdogWorker : BackgroundService, Updater.IHost
                     Log("лаунчер не отвечал — перезапущен");
                     await Task.Delay(20000, stoppingToken); // время на запуск
                 }
+                if (DateTime.UtcNow >= nextTune)
+                {
+                    nextTune = DateTime.UtcNow.AddHours(6);
+                    await Task.Run(() => WindowsTuning.Run(AppContext.BaseDirectory, Log), stoppingToken);
+                }
                 if (DateTime.UtcNow >= nextCheck)
                 {
                     nextCheck = DateTime.UtcNow.AddSeconds(60);
                     if (await updater.CheckAsync(stoppingToken)) return;
+                    if (WindowsTuning.SetMode(AppContext.BaseDirectory, updater.WindowsTune))
+                    {
+                        Log("windows: в панели " + (updater.WindowsTune == "on" ? "включена" : "выключена") + " настройка Windows");
+                        nextTune = DateTime.UtcNow; // а лаунчер передаст итог с ближайшим отчётом о железе
+                    }
                 }
                 await Task.Delay(2000, stoppingToken);
             }

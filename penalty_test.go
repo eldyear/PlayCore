@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -116,5 +117,62 @@ func TestHardwareFillsMAC(t *testing.T) {
 	db.QueryRow("SELECT mac FROM pcs WHERE id = ?", e.pc).Scan(&mac)
 	if mac != "11:22:33:44:55:66" {
 		t.Fatal("вписанный вручную MAC перезаписан", mac)
+	}
+}
+
+func TestHardwareWindowsState(t *testing.T) {
+	e := newEnv(t)
+	e.agentOK("POST", "/api/agent/hardware", M{"pc_id": e.pc, "cpu": "x",
+		"windows": M{"checked_at": 1, "issues": []string{"стоит стандартный драйвер"}, "reboot": true, "ip": "192.168.0.101", "dhcp": false}})
+	// без поля windows (старый лаунчер) прежнее состояние не стирается
+	e.agentOK("POST", "/api/agent/hardware", M{"pc_id": e.pc, "cpu": "x"})
+	other := int64(e.ok("POST", "/api/pcs", M{"name": "PC-B"})["id"].(float64))
+	db.Exec(`UPDATE pcs SET win_state = '{"ip":"192.168.0.101"}' WHERE id = ?`, other)
+
+	pcs := e.ok("GET", "/api/pcs", nil)["pcs"].([]any)
+	found := 0
+	for _, x := range pcs {
+		p := x.(M)
+		w, _ := p["windows"].(M)
+		if w == nil {
+			continue
+		}
+		issues := fmt.Sprint(w["issues"])
+		if !strings.Contains(issues, "такой же, как у") {
+			t.Fatal("нет предупреждения об одинаковом адресе", p["name"], issues)
+		}
+		if int64(p["id"].(float64)) == e.pc && (w["reboot"] != true || !strings.Contains(issues, "стандартный драйвер")) {
+			t.Fatal("состояние потеряно", w)
+		}
+		found++
+	}
+	if found != 2 {
+		t.Fatal("ожидалось два ПК с состоянием Windows", found)
+	}
+}
+
+func TestWindowsTuneSwitch(t *testing.T) {
+	e := newEnv(t)
+	tune := func() any {
+		t.Helper()
+		_, r := e.do("GET", "/agent/update/"+itoa(e.pc)+"?v=1.2.4", nil, true)
+		return r["win_tune"]
+	}
+	if tune() != "" {
+		t.Fatal("по умолчанию — как при установке", tune())
+	}
+	e.ok("POST", "/api/pcs/"+itoa(e.pc)+"/windows-tune", M{"tune": false})
+	if tune() != "off" {
+		t.Fatal(tune())
+	}
+	e.ok("POST", "/api/pcs/"+itoa(e.pc)+"/windows-tune", M{"tune": true})
+	if tune() != "on" {
+		t.Fatal(tune())
+	}
+	e.fails(400, "POST", "/api/pcs/"+itoa(e.pc)+"/windows-tune", M{})
+	for _, x := range e.ok("GET", "/api/pcs", nil)["pcs"].([]any) {
+		if p := x.(M); int64(p["id"].(float64)) == e.pc && p["win_tune"] != "on" {
+			t.Fatal("в списке ПК нет переключателя", p["win_tune"])
+		}
 	}
 }

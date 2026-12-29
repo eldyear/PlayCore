@@ -51,36 +51,38 @@ const (
 )
 
 type PC struct {
-	ID                 int64   `json:"id"`
-	Name               string  `json:"name"`
-	Zone               string  `json:"zone"`
-	ZoneID             int64   `json:"zone_id"`
-	TariffID           int64   `json:"tariff_id"`
-	Status             string  `json:"status"`
-	CurrentSessionID   int64   `json:"current_session_id"`
-	IsOnline           bool    `json:"is_online"`
-	LastSeen           int64   `json:"last_seen"`
-	Notes              string  `json:"notes"`
-	RemainingSeconds   int64   `json:"remaining_seconds"` // вычисляется
-	SessionStartedAt   int64   `json:"session_started_at"`
-	ClientName         string  `json:"client_name,omitempty"`
-	ElapsedSeconds     int64   `json:"elapsed_seconds"`      // сыграно без пауз
-	SessionPaused      bool    `json:"session_paused"`       // сессия на паузе (для кнопки ▶)
-	SessionOpen        bool    `json:"session_open"`         // открытый тариф: отсчёт времени вверх
-	LastSessionAmount  float64 `json:"last_session_amount"`  // итог последнего завершённого сеанса
-	LastSessionSeconds int64   `json:"last_session_seconds"` // его фактическое время
-	LastSessionEndedAt int64   `json:"last_session_ended_at"`
-	Layout             int64   `json:"layout"`  // позиция на карте клуба (0 = авто)
-	Comment            string  `json:"comment"` // заметка администратора
-	CPU                string  `json:"cpu"`
-	RAM                string  `json:"ram"`
-	GPU                string  `json:"gpu"`
-	Maintenance        bool    `json:"maintenance"` // режим обслуживания
-	MAC                string  `json:"mac"`         // MAC-адрес для Wake-on-LAN
-	MACBound           string  `json:"mac_bound"`   // подтверждённый MAC для общего образа (бездисковый режим)
-	Disks              []Disk  `json:"disks"`       // диски (от агента)
-	ShellOk            bool    `json:"shell_ok"`    // оболочка-киоск на месте (false = снят шелл)
-	Kind               string  `json:"kind"`        // pc | console (приставка с Vexel TV)
+	ID                 int64      `json:"id"`
+	Name               string     `json:"name"`
+	Zone               string     `json:"zone"`
+	ZoneID             int64      `json:"zone_id"`
+	TariffID           int64      `json:"tariff_id"`
+	Status             string     `json:"status"`
+	CurrentSessionID   int64      `json:"current_session_id"`
+	IsOnline           bool       `json:"is_online"`
+	LastSeen           int64      `json:"last_seen"`
+	Notes              string     `json:"notes"`
+	RemainingSeconds   int64      `json:"remaining_seconds"` // вычисляется
+	SessionStartedAt   int64      `json:"session_started_at"`
+	ClientName         string     `json:"client_name,omitempty"`
+	ElapsedSeconds     int64      `json:"elapsed_seconds"`      // сыграно без пауз
+	SessionPaused      bool       `json:"session_paused"`       // сессия на паузе (для кнопки ▶)
+	SessionOpen        bool       `json:"session_open"`         // открытый тариф: отсчёт времени вверх
+	LastSessionAmount  float64    `json:"last_session_amount"`  // итог последнего завершённого сеанса
+	LastSessionSeconds int64      `json:"last_session_seconds"` // его фактическое время
+	LastSessionEndedAt int64      `json:"last_session_ended_at"`
+	Layout             int64      `json:"layout"`  // позиция на карте клуба (0 = авто)
+	Comment            string     `json:"comment"` // заметка администратора
+	CPU                string     `json:"cpu"`
+	RAM                string     `json:"ram"`
+	GPU                string     `json:"gpu"`
+	Maintenance        bool       `json:"maintenance"`       // режим обслуживания
+	MAC                string     `json:"mac"`               // MAC-адрес для Wake-on-LAN
+	MACBound           string     `json:"mac_bound"`         // подтверждённый MAC для общего образа (бездисковый режим)
+	Disks              []Disk     `json:"disks"`             // диски (от агента)
+	ShellOk            bool       `json:"shell_ok"`          // оболочка-киоск на месте (false = снят шелл)
+	Kind               string     `json:"kind"`              // pc | console (приставка с Vexel TV)
+	Windows            *PCWindows `json:"windows,omitempty"` // настройка Windows (от службы лаунчера)
+	WinTune            string     `json:"win_tune"`          // '' | on | off — переключатель из панели
 }
 
 // Disk — информация о диске ПК, передаваемая агентом.

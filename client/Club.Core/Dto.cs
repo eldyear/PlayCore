@@ -124,4 +124,6 @@ public class HardwareReport
     [JsonPropertyName("disks")] public List<DiskInfo> Disks { get; set; } = new();
     [JsonPropertyName("shell_ok")] public bool ShellOk { get; set; } = true;
     [JsonPropertyName("mac")] public string Mac { get; set; } = ""; // для включения по сети
+    /// <summary>Итог настройки Windows от службы (null — служба ещё не проверяла).</summary>
+    [JsonPropertyName("windows")] public WindowsState Windows { get; set; }
 }

@@ -456,6 +456,8 @@
         cpu: p.cpu || '', ram: p.ram || '', gpu: p.gpu || '',
         disks: p.disks || [],
         mac: p.mac || '',
+        windows: p.windows || null, // настройка Windows от службы лаунчера
+        winTune: p.win_tune || '',  // переключатель в панели: '' — как при установке, on, off
         apiId: p.id,
         sessionId: p.current_session_id || 0,
         isOnline: p.is_online,
@@ -729,12 +731,31 @@
         ['booked', 'book', 'с бронью', n(p => getPcBookings(p.id).length)],
         ['off', 'off', 'выключено', n(p => p.status === 'off')],
         ['maintenance', 'off', 'на обслуживании', n(p => p.status === 'maintenance')],
-        ['no_shell', 'alarm', 'без киоска', n(p => p.alert === 'no_shell')]
+        ['no_shell', 'alarm', 'без киоска', n(p => p.alert === 'no_shell')],
+        ['windows', 'paused', 'настроить Windows', n(winTodo)]
       ];
       document.getElementById('legend-items-container').innerHTML = items.filter(i => i[3] || i[4] || state.statusFilter === i[0]).map(([key, cls, label, count]) =>
         `<button onclick="setStatusFilter('${key}')" aria-pressed="${state.statusFilter === key}" class="${state.statusFilter === key ? 'on' : ''}"><i class="swatch ${cls}"></i><b>${count}</b>${label}</button>`).join('');
     }
 
+
+    // ПК, где с Windows нужно что-то сделать: перезагрузить или исправить вручную
+    const winTodo = p => !!(p.windows && ((p.windows.issues || []).length || p.windows.reboot));
+    // Настраивает ли Vexel Windows на этом ПК: переключатель в панели важнее того, что выбрали при установке
+    const winTuneOn = pc => pc.winTune ? pc.winTune === 'on' : !(pc.windows && pc.windows.off);
+    function winHtml(pc) {
+      const w = pc.windows, on = winTuneOn(pc);
+      const issues = w.issues || [];
+      const when = w.checked_at ? new Date(w.checked_at * 1000).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+      return issues.map(i => `<div class="py-1.5"><span class="chip warn">нужно сделать</span> ${esc(i)}</div>`).join('')
+        + (w.reboot ? '<div class="py-1.5"><span class="chip warn">перезагрузить</span> Vexel изменил настройки сетевой карты, они заработают после перезагрузки ПК.</div>' : '')
+        + (on === !!w.off ? `<div class="py-1.5"><span class="chip">ждёт ПК</span> ${on ? 'Vexel начнёт настраивать Windows' : 'Vexel перестанет менять настройки Windows'} в течение минуты, если ПК включён.</div>` : '')
+        + (!on ? '<div class="py-1.5 text-vx-ink2">Vexel не меняет настройки Windows на этом ПК, только проверяет и показывает, что не так.</div>'
+          : !issues.length && !w.reboot ? '<div class="py-1.5">Настроена для клуба: «быстрый запуск» и энергосбережение сетевой карты выключены, включение по сети разрешено.</div>' : '')
+        + ((w.changed || []).length ? `<div class="py-1.5 text-vx-ink2">Исправлено при последней проверке: ${esc(w.changed.join('; '))}</div>` : '')
+        + (w.ip ? `<div class="py-1.5"><span class="text-vx-ink2">IP-адрес</span><br>${esc(w.ip)} ${w.dhcp ? '(от роутера)' : '(задан вручную)'}</div>` : '')
+        + (when ? `<div class="py-1.5 text-xs text-vx-ink2">Проверено ${esc(when)}</div>` : '');
+    }
 
     function setStatusFilter(key) {
       state.statusFilter = (state.statusFilter === key) ? null : key;
@@ -753,6 +774,7 @@
         case 'high_access': return pc.alert === 'high_access';
         case 'no_connection': return pc.alert === 'no_connection';
         case 'no_shell': return pc.alert === 'no_shell';
+        case 'windows': return winTodo(pc);
         case 'locked': return pc.paused === true;
         default: return true;
       }
@@ -1046,6 +1068,8 @@
             ${spec('Процессор', esc(pc.cpu)) + spec('Память', esc(pc.ram)) + spec('Видеокарта', esc(pc.gpu)) + spec('MAC-адрес', esc(pc.mac))
               + (pc.disks || []).map(d => spec('Диск ' + esc(d.name), `${fmtGb(d.free)} свободно из ${fmtGb(d.total)}`)).join('') || 'Появится после первого подключения лаунчера.'}
           </div></details>
+          ${pc.windows ? `<details ${winTodo(pc) ? 'open' : ''}><summary>Windows${winTodo(pc) ? ' · нужно внимание' : ''}</summary><div class="text-sm pb-3">${winHtml(pc)}
+            ${manage ? `<button onclick="setWinTune('${pc.id}', ${!winTuneOn(pc)})" class="btn sm mt-2">${winTuneOn(pc) ? 'Не менять Windows на этом ПК' : 'Настраивать Windows на этом ПК'}</button>` : ''}</div></details>` : ''}
           ${manage ? `<button onclick="togglePcMaintenance('${pc.id}')" class="row text-sm">${pc.status === 'maintenance' ? 'Снять с обслуживания' : 'Отправить на обслуживание'}</button>` : ''}
         </div>`;
       document.getElementById('pc-drawer').classList.add('pcopen');
@@ -1053,7 +1077,7 @@
       document.getElementById('pc-drawer').offsetWidth; // шкала заполняется шагами при открытии
       updateClocks();
     }
-    const drawerKey = pc => JSON.stringify([pc.status, pc.paused, pc.open, pc.client, pc.comment, pc.disks, pc.cpu, getPcBookings(pc.id).map(b => b.id + b.labelTime)]);
+    const drawerKey = pc => JSON.stringify([pc.status, pc.paused, pc.open, pc.client, pc.comment, pc.disks, pc.cpu, pc.windows, pc.winTune, getPcBookings(pc.id).map(b => b.id + b.labelTime)]);
 
     function closePcDrawer() {
       state.selectedPcId = null;
@@ -1266,6 +1290,15 @@
       if (isAdminPlus()) methods.push({ v: 'writeoff', l: 'Списать долг' });
       openSectionModal('К оплате: ' + money(due) + ' сом · ' + title, fs('method', 'Способ оплаты', methods, 'cash'),
         d => api('/api/sessions/' + sessionId + '/pay', { method: 'POST', body: JSON.stringify({ method: d.method }) }), 'Оплачено');
+    }
+
+    function setWinTune(pcId, tune) {
+      const pc = state.pcs.find(p => p.id === pcId);
+      if (!pc) return;
+      if (!tune && !confirm('Vexel перестанет выключать на этом ПК «быстрый запуск» и энергосбережение сетевой карты и будет только показывать, что не так. Продолжить?')) return;
+      api('/api/pcs/' + pc.apiId + '/windows-tune', { method: 'POST', body: JSON.stringify({ tune }) })
+        .then(() => { showToast(tune ? 'Vexel будет настраивать Windows на этом ПК' : 'Vexel больше не меняет Windows на этом ПК', 'success'); refreshData(); })
+        .catch(err => showToast(err.message, 'info'));
     }
 
     function togglePcMaintenance(pcId) {

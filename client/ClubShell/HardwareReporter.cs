@@ -14,6 +14,7 @@ public static class HardwareReporter
     {
         var info = new HardwareReport();
         try { info.Mac = MacAddresses.ForWake(); } catch { }
+        info.Windows = WindowsTuning.Load(AppContext.BaseDirectory); // пишет служба-сторож
 
         // CPU — из реестра
         try
